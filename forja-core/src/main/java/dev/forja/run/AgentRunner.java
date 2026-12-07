@@ -1,0 +1,834 @@
+package dev.forja.run;
+
+import java.time.Duration;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+import io.spring.streamsource.Source;
+
+import org.springframework.ai.agent.Agent;
+import org.springframework.ai.agent.AgentEvent;
+import org.springframework.ai.agent.AgentRun;
+import org.springframework.ai.agent.ExecutionContext;
+import org.springframework.ai.agent.ExecutionContextPropagation;
+import org.springframework.ai.agent.RunEvent.RunCompletedEvent;
+import org.springframework.ai.agent.RunEvent.RunFailedEvent;
+import org.springframework.ai.agent.RunIdentification;
+import org.springframework.ai.agent.SelectionPolicy;
+import org.springframework.ai.agent.graph.GraphAgent;
+import org.springframework.ai.agent.graph.ModelGraphAgent;
+import org.springframework.ai.agent.graph.ModelGraphAgentBuilder;
+import org.springframework.ai.agent.graph.builtins.AgentNodes;
+import org.springframework.ai.agent.graph.builtins.ToolCallLoop;
+import org.springframework.ai.agent.model.ModelEvent.ModelCallCompletedEvent;
+import org.springframework.ai.agent.model.ModelEvent.ModelCallFailedEvent;
+import org.springframework.ai.agent.model.ModelEvent.ModelCallStartedEvent;
+import org.springframework.ai.agent.model.ModelEvent.ModelFrameEvent;
+import org.springframework.ai.agent.session.SessionFeature;
+import org.springframework.ai.agent.tools.AgentTools;
+import org.springframework.ai.agent.tools.ToolEvent.ToolCallCompletedEvent;
+import org.springframework.ai.agent.tools.ToolEvent.ToolCallFailedEvent;
+import org.springframework.ai.agent.tools.ToolEvent.ToolCallStartedEvent;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.model.frame.ChatModelFrame.ReasoningDelta;
+import org.springframework.ai.chat.model.frame.ChatModelFrame.TextDelta;
+import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.content.Media;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.graph.Graph;
+import org.springframework.ai.graph.Node;
+import org.springframework.ai.session.SessionService;
+import org.springframework.ai.session.compaction.TurnCountTrigger;
+import org.springframework.ai.session.compaction.WindowCompactionStrategy;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.method.MethodToolCallbackProvider;
+
+import dev.forja.flow.Approvals;
+import dev.forja.flow.FlowSpec;
+import dev.forja.flow.FlowStore;
+import dev.forja.knowledge.KnowledgeStore;
+import dev.forja.knowledge.KnowledgeTools;
+import dev.forja.mcp.McpConnections;
+import dev.forja.memory.MemoryStore;
+import dev.forja.memory.MemoryTools;
+import dev.forja.model.OllamaModels;
+import dev.forja.reliability.Confirmations;
+import dev.forja.reliability.ToolCallRepair;
+import dev.forja.reliability.ToolGuard;
+import dev.forja.spec.AgentSpec;
+import dev.forja.spec.AgentSpecStore;
+import dev.forja.tool.ToolCatalog;
+import dev.forja.vision.VisionTools;
+
+/**
+ * Turns agent and flow specs into running Spring AI Agents, and every step of a run into
+ * a {@link ForjaEvent} that says which agent did what.
+ * <p>
+ * Agents are built again for each run: it is cheap, and it lets each run get its own
+ * model (chosen by the router), its own recalled memories and its own attached images.
+ * The conversation itself lives in a Spring AI Session, so it carries over between runs.
+ * <ul>
+ * <li>An agent with a {@code team} gets each teammate as a tool: Spring AI Agent runs the
+ * teammate as a subagent, in a conversation of its own.</li>
+ * <li>A flow is a {@link GraphAgent} whose nodes run agents one after the other, side by
+ * side, or wait for a human.</li>
+ * </ul>
+ */
+public class AgentRunner {
+
+	private static final int MAX_TOOL_RESULT = 1500;
+
+	private static final int MAX_DEPTH = 3;
+
+	private final AgentSpecStore specs;
+
+	private final FlowStore flows;
+
+	private final OllamaModels models;
+
+	private final ToolCatalog catalog;
+
+	private final McpConnections mcp;
+
+	private final MemoryStore memory;
+
+	private final KnowledgeStore knowledge;
+
+	private final RunStore runs;
+
+	private final Confirmations confirmations;
+
+	private final Approvals approvals;
+
+	private final SessionService sessions;
+
+	private final ZoneId zone;
+
+	private String embeddingModel;
+
+	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+	private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
+
+	private final Map<String, AgentRun<String>> active = new ConcurrentHashMap<>();
+
+	public AgentRunner(AgentSpecStore specs, FlowStore flows, OllamaModels models, ToolCatalog catalog,
+			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
+			Confirmations confirmations, Approvals approvals, SessionService sessions, ZoneId zone) {
+		this.specs = specs;
+		this.flows = flows;
+		this.models = models;
+		this.catalog = catalog;
+		this.mcp = mcp;
+		this.memory = memory;
+		this.knowledge = knowledge;
+		this.runs = runs;
+		this.confirmations = confirmations;
+		this.approvals = approvals;
+		this.sessions = sessions;
+		this.zone = zone;
+	}
+
+	/** The embedding model used when an agent does not name one. */
+	public void setEmbeddingModel(String embeddingModel) {
+		this.embeddingModel = embeddingModel;
+	}
+
+	/** Runs in the background, streaming each step to {@code sink}. */
+	public void start(Request request, Consumer<ForjaEvent> sink) {
+		this.executor.submit(() -> run(request, sink, null));
+	}
+
+	/** Runs on the calling thread and returns once the run ended. */
+	public Result run(Request request, Consumer<ForjaEvent> sink, Duration timeout) {
+		return new Execution(request, sink).execute(timeout);
+	}
+
+	public boolean cancel(String runId) {
+		AgentRun<String> run = this.active.get(runId);
+		if (run != null) {
+			run.cancel();
+		}
+		return run != null;
+	}
+
+	/** Executes an action a human approved, and tells the conversation about it. */
+	public String confirm(String confirmationId, boolean approved) {
+		Confirmations.Pending pending = this.confirmations.take(confirmationId);
+		String note;
+		String result;
+		if (approved && pending.callback() != null) {
+			result = pending.callback().call(pending.arguments());
+			note = "[the user approved " + pending.tool() + " " + pending.arguments() + ". It was executed: " + result
+					+ "]";
+		}
+		else {
+			result = approved ? "This tool is no longer available." : "Cancelled.";
+			note = "[the user declined " + pending.tool() + " " + pending.arguments() + ". It was not executed.]";
+		}
+		if (pending.session() != null) {
+			this.sessions.appendMessage(sessionKey(pending.agent(), pending.session()), new UserMessage(note));
+		}
+		return result;
+	}
+
+	/** Answers the human step of a flow. */
+	public boolean approve(String approvalId, boolean approved, String comment) {
+		return this.approvals.answer(approvalId, approved, comment);
+	}
+
+	public void forget(String agent, String session) {
+		try {
+			this.sessions.delete(sessionKey(agent, session));
+		}
+		catch (RuntimeException ex) {
+			// nothing to forget
+		}
+	}
+
+	static String sessionKey(String agent, String session) {
+		return agent + ":" + session;
+	}
+
+	/**
+	 * What to run: an {@code agent} or a {@code flow}.
+	 *
+	 * @param session the conversation to continue, or {@code null} for a one-off run
+	 * @param modelOverride run the agent with this chat model instead of its own (the
+	 * Crivo uses it to compare models)
+	 * @param source who started the run: {@code studio}, {@code crivo}, {@code telegram}...
+	 */
+	public record Request(String agent, String flow, String session, String text, List<Media> images,
+			String modelOverride, String source) {
+
+		public Request {
+			images = images == null ? List.of() : List.copyOf(images);
+		}
+
+		public static Request agent(String agent, String session, String text, List<Media> images, String source) {
+			return new Request(agent, null, session, text, images, null, source);
+		}
+
+		public static Request flow(String flow, String text, String source) {
+			return new Request(null, flow, null, text, List.of(), null, source);
+		}
+
+		public String target() {
+			return this.flow != null ? this.flow : this.agent;
+		}
+
+		/** Crivo runs write their memories apart, so tests never pollute what an agent knows. */
+		String memoryOwner(String agentName) {
+			return "crivo".equals(this.source) ? agentName + "@crivo" : agentName;
+		}
+
+	}
+
+	public record Result(RunStore.RunRecord record, List<ForjaEvent> trace) {
+
+		public String output() {
+			return this.record.output();
+		}
+
+		public boolean completed() {
+			return "completed".equals(this.record.status());
+		}
+
+	}
+
+	private final class Execution {
+
+		private final Request request;
+
+		private final Consumer<ForjaEvent> sink;
+
+		private final String runId = UUID.randomUUID().toString();
+
+		private final long t0 = System.currentTimeMillis();
+
+		private final List<ForjaEvent> trace = Collections.synchronizedList(new ArrayList<>());
+
+		/** Path segment of a context (step id, teammate tool name) to the agent behind it. */
+		private final Map<String, String> pathAgents = new ConcurrentHashMap<>();
+
+		/** For each agent, the workbench block each of its tools comes from. */
+		private final Map<String, Map<String, String>> blocks = new ConcurrentHashMap<>();
+
+		private final Map<String, String> agentModels = new ConcurrentHashMap<>();
+
+		private final Map<String, Long> modelStarted = new ConcurrentHashMap<>();
+
+		private final Map<String, Long> toolStarted = new ConcurrentHashMap<>();
+
+		private String topAgent;
+
+		private long ttft;
+
+		private long modelMs;
+
+		private int promptTokens;
+
+		private int completionTokens;
+
+		private int modelCalls;
+
+		private int toolCalls;
+
+		private int toolErrors;
+
+		private int repairs;
+
+		Execution(Request request, Consumer<ForjaEvent> sink) {
+			this.request = request;
+			this.sink = sink == null ? e -> {
+			} : sink;
+		}
+
+		Result execute(Duration timeout) {
+			String model = null;
+			String output = null;
+			String error = null;
+			String status = "failed";
+			ScheduledFuture<?> deadline = null;
+			try {
+				Agent<String, String> agent;
+				String sessionId = null;
+				if (this.request.flow() != null) {
+					FlowSpec flow = AgentRunner.this.flows.find(this.request.flow())
+						.orElseThrow(() -> new IllegalArgumentException("No flow named '" + this.request.flow() + "'"));
+					this.topAgent = flow.name();
+					model = "flow";
+					emit("", "run.started", Map.of("runId", this.runId, "flow", flow.name(), "input",
+							this.request.text(), "steps", flow.steps().stream().map(FlowSpec.Step::id).toList()));
+					agent = buildFlow(flow);
+				}
+				else {
+					AgentSpec spec = AgentRunner.this.specs.get(this.request.agent());
+					this.topAgent = spec.name();
+					emit("", "run.started", Map.of("runId", this.runId, "agent", spec.name(), "input",
+							this.request.text(), "images", this.request.images().size(), "session",
+							this.request.session() == null ? "" : this.request.session()));
+					model = chooseModel(spec);
+					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
+					if (this.request.session() != null) {
+						sessionId = sessionKey(spec.name(), this.request.session());
+					}
+				}
+
+				String input = this.request.text();
+				if (!this.request.images().isEmpty()) {
+					input += "\n[attached: " + this.request.images().size() + " image(s)]";
+				}
+				RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId, this.runId);
+				try (AgentRun<String> run = agent.run(input, id)) {
+					AgentRunner.this.active.put(this.runId, run);
+					if (timeout != null) {
+						deadline = AgentRunner.this.timer.schedule(run::cancel, timeout.toMillis(),
+								TimeUnit.MILLISECONDS);
+					}
+					Source<AgentEvent> events = run.events();
+					while (events.receiveNext()) {
+						AgentEvent event = events.next();
+						if (event instanceof RunCompletedEvent completed) {
+							output = String.valueOf(completed.result().output());
+							status = "completed";
+						}
+						else if (event instanceof RunFailedEvent failed) {
+							error = message(failed.error());
+						}
+						else {
+							translate(event);
+						}
+					}
+				}
+			}
+			catch (Exception ex) {
+				if (error == null) {
+					error = message(ex);
+				}
+				if (ex instanceof InterruptedException) {
+					Thread.currentThread().interrupt();
+				}
+			}
+			finally {
+				AgentRunner.this.active.remove(this.runId);
+				if (deadline != null) {
+					deadline.cancel(false);
+				}
+			}
+			if (!"completed".equals(status) && error == null) {
+				error = "Cancelled or timed out";
+				status = "cancelled";
+			}
+			long duration = System.currentTimeMillis() - this.t0;
+			RunStore.RunRecord record = new RunStore.RunRecord(this.runId, this.request.target(),
+					this.request.session(), model, this.request.text(), output, status, this.t0, duration, this.ttft,
+					this.promptTokens, this.completionTokens, this.modelCalls, this.modelMs, this.toolCalls,
+					this.toolErrors, this.repairs, error, this.request.source());
+			Map<String, Object> end = new LinkedHashMap<>();
+			end.put("runId", this.runId);
+			end.put("status", status);
+			end.put("output", output == null ? "" : output);
+			end.put("error", error == null ? "" : error);
+			end.put("model", model == null ? "" : model);
+			end.put("durationMs", duration);
+			end.put("ttftMs", this.ttft);
+			end.put("promptTokens", this.promptTokens);
+			end.put("completionTokens", this.completionTokens);
+			end.put("modelCalls", this.modelCalls);
+			end.put("toolCalls", this.toolCalls);
+			end.put("repairs", this.repairs);
+			end.put("tokensPerSecond", this.modelMs == 0 ? 0 : round(this.completionTokens * 1000.0 / this.modelMs));
+			emit("", "completed".equals(status) ? "run.completed" : "run.failed", end);
+			try {
+				List<ForjaEvent> kept;
+				synchronized (this.trace) {
+					kept = this.trace.stream()
+						.filter(e -> !e.type().equals("text") && !e.type().equals("reasoning"))
+						.toList();
+				}
+				AgentRunner.this.runs.save(record, kept);
+			}
+			catch (RuntimeException ex) {
+				// the answer matters more than its bookkeeping
+			}
+			List<ForjaEvent> all;
+			synchronized (this.trace) {
+				all = List.copyOf(this.trace);
+			}
+			return new Result(record, all);
+		}
+
+		/**
+		 * One agent, ready to run: its model, tools, MCP servers, memory, knowledge, eyes
+		 * and teammates, wrapped by the reliability layer.
+		 */
+		private Agent<String, String> buildAgent(AgentSpec spec, String model, int depth, Set<String> visiting,
+				boolean top) {
+			if (depth > MAX_DEPTH || !visiting.add(spec.name())) {
+				throw new IllegalStateException("Agent '" + spec.name()
+						+ "' is part of a team loop or too deep a team (max " + MAX_DEPTH + ")");
+			}
+			this.agentModels.put(spec.name(), model);
+			this.pathAgents.putIfAbsent(spec.name(), spec.name());
+			EmbeddingModel embedding = AgentRunner.this.models.embeddingIfInstalled(
+					spec.models().embedding() != null ? spec.models().embedding() : AgentRunner.this.embeddingModel);
+			List<MemoryStore.Memory> recalled = top ? recall(spec, embedding) : List.of();
+			Map<String, String> toolBlocks = new LinkedHashMap<>();
+			Map<String, ToolCallback> tools = tools(spec, embedding, model, toolBlocks);
+			if (AgentRunner.this.models.supportsTools(model)) {
+				for (String mate : spec.team()) {
+					AgentSpec mateSpec = AgentRunner.this.specs.get(mate);
+					Agent<String, String> mateAgent = buildAgent(mateSpec, mateSpec.models().chat(), depth + 1,
+							new HashSet<>(visiting), false);
+					ToolCallback asTool = AgentTools.asToolCallback(mateAgent);
+					tools.put(asTool.getToolDefinition().name(), asTool);
+					toolBlocks.put(asTool.getToolDefinition().name(), "team:" + mate);
+					this.pathAgents.put(asTool.getToolDefinition().name(), mate);
+				}
+			}
+			this.blocks.put(spec.name(), toolBlocks);
+			RunState state = new RunState(this.runId, this.request.session(), spec, model, toolBlocks,
+					this.request.images());
+
+			ChatModel chat = AgentRunner.this.models.chat(model, spec.options().temperature(),
+					spec.options().contextWindow());
+			ModelGraphAgentBuilder<String, String> builder = ModelGraphAgent.builder(ToolCallLoop.create(), chat)
+				.name(spec.name())
+				.description(spec.description() == null || spec.description().isBlank()
+						? "The " + spec.name() + " agent" : spec.description())
+				.instructions(instructions(spec, recalled, toolBlocks, top))
+				.toolCallbacks(List.copyOf(tools.values()))
+				.interceptor(new ToolCallRepair(state))
+				.interceptor(new ToolGuard(state, AgentRunner.this.confirmations, tools))
+				.attribute(Owner.KEY, c -> spec.name());
+			if (top && this.request.session() != null) {
+				int turns = spec.memory().turns();
+				builder.enable(new SessionFeature(AgentRunner.this.sessions, new TurnCountTrigger(turns),
+						WindowCompactionStrategy.builder().lastTurns(turns).build()));
+			}
+			return builder.build();
+		}
+
+		/** A flow: one graph node per step, each running its agent as a subagent. */
+		private Agent<String, String> buildFlow(FlowSpec flow) {
+			if (flow.steps().isEmpty()) {
+				throw new IllegalArgumentException("Flow '" + flow.name() + "' has no steps");
+			}
+			Map<String, String> outputs = new ConcurrentHashMap<>();
+			outputs.put("input", this.request.text());
+			List<Node<String, String>> nodes = new ArrayList<>();
+			for (FlowSpec.Step step : flow.steps()) {
+				nodes.add(switch (step.kind()) {
+					case "parallel" -> parallelNode(step, outputs);
+					case "approve" -> approveNode(step);
+					default -> agentNode(step.id(), step, step.agent(), outputs);
+				});
+			}
+			Graph.SequenceBuilder<String, String> sequence = Graph.sequence(nodes.get(0));
+			for (int i = 1; i < nodes.size(); i++) {
+				sequence = sequence.then(nodes.get(i));
+			}
+			return GraphAgent.builder(sequence.build()).name(flow.name()).build();
+		}
+
+		private Node<String, String> agentNode(String nodeId, FlowSpec.Step step, String agentName,
+				Map<String, String> outputs) {
+			AgentSpec spec = AgentRunner.this.specs.get(agentName);
+			Agent<String, String> agent = buildAgent(spec, spec.models().chat(), 1, new HashSet<>(), false);
+			this.pathAgents.put(nodeId, agentName);
+			return AgentNodes.builder(nodeId)
+				.inputType(String.class)
+				.outputType(String.class)
+				.action((String previous, ExecutionContext ctx) -> {
+					String input = render(step.input(), outputs, previous);
+					emit(ctx.getPath() + nodeId + "/", "step.started",
+							Map.of("step", step.id(), "agent", agentName, "input", input));
+					String out = agent.nestedResult(input, ctx, nodeId, ExecutionContextPropagation.ISOLATED).output();
+					outputs.put(nodeId, out == null ? "" : out);
+					if (nodeId.equals(step.id())) {
+						outputs.put(step.id(), out == null ? "" : out);
+					}
+					emit(ctx.getPath() + nodeId + "/", "step.completed",
+							Map.of("step", step.id(), "agent", agentName, "output", out == null ? "" : out));
+					return out;
+				})
+				.build();
+		}
+
+		private Node<String, String> parallelNode(FlowSpec.Step step, Map<String, String> outputs) {
+			List<Node<String, String>> branches = new ArrayList<>();
+			for (String agentName : step.agents()) {
+				branches.add(agentNode(step.id() + "-" + agentName, step, agentName, outputs));
+			}
+			Node<String, String> parallel = AgentNodes.parallel(step.id(), branches, SelectionPolicy.<String>all(),
+					(List<String> results) -> {
+						StringBuilder joined = new StringBuilder();
+						for (int i = 0; i < results.size(); i++) {
+							joined.append("## ").append(step.agents().get(i)).append("\n")
+								.append(results.get(i) == null ? "(no answer)" : results.get(i)).append("\n\n");
+						}
+						outputs.put(step.id(), joined.toString().strip());
+						return joined.toString().strip();
+					}, String.class);
+			return parallel;
+		}
+
+		private Node<String, String> approveNode(FlowSpec.Step step) {
+			return AgentNodes.builder(step.id())
+				.inputType(String.class)
+				.outputType(String.class)
+				.action((String previous, ExecutionContext ctx) -> {
+					String id = AgentRunner.this.approvals.open();
+					emit(ctx.getPath(), "approve.required", Map.of("id", id, "step", step.id(), "question",
+							step.question() == null ? "Continue?" : step.question(), "content", previous));
+					Approvals.Answer answer = AgentRunner.this.approvals.await(id, Duration.ofMinutes(30));
+					emit(ctx.getPath(), "approve.answered",
+							Map.of("step", step.id(), "approved", answer.approved(), "comment", answer.comment()));
+					if (!answer.approved()) {
+						throw new IllegalStateException("Stopped at '" + step.id() + "': "
+								+ (answer.comment().isBlank() ? "not approved" : answer.comment()));
+					}
+					return answer.comment().isBlank() ? previous
+							: previous + "\n\n[reviewer note] " + answer.comment();
+				})
+				.build();
+		}
+
+		/**
+		 * The router: a small model reads the request first, and only the hard ones go to
+		 * the big model. On a CPU, this is the difference between 5 and 50 seconds.
+		 */
+		private String chooseModel(AgentSpec spec) {
+			if (this.request.modelOverride() != null && !this.request.modelOverride().isBlank()) {
+				return this.request.modelOverride();
+			}
+			AgentSpec.Models m = spec.models();
+			if (m.router() == null || m.router().isBlank() || m.reasoning() == null || m.reasoning().isBlank()) {
+				return m.chat();
+			}
+			long start = System.currentTimeMillis();
+			String decision;
+			try {
+				String answer = AgentRunner.this.models.chat(m.router(), 0.0, OllamaModels.DEFAULT_CONTEXT)
+					.call(new Prompt(List.of(new SystemMessage("""
+							You route requests for an assistant. Reply with one word only.
+							SIMPLE: chit-chat, a single lookup or action, a short factual answer.
+							HARD: multi-step planning, math, comparing options, long analysis or writing."""),
+							new UserMessage(this.request.text()))))
+					.getResult()
+					.getOutput()
+					.getText();
+				decision = answer != null && answer.toUpperCase(Locale.ROOT).contains("HARD") ? "HARD" : "SIMPLE";
+			}
+			catch (RuntimeException ex) {
+				decision = "SIMPLE";
+			}
+			String chosen = "HARD".equals(decision) ? m.reasoning() : m.chat();
+			emit("", "route", Map.of("router", m.router(), "decision", decision, "model", chosen, "ms",
+					System.currentTimeMillis() - start));
+			return chosen;
+		}
+
+		private List<MemoryStore.Memory> recall(AgentSpec spec, EmbeddingModel embedding) {
+			if (!spec.memory().longTerm() || spec.memory().recall() <= 0) {
+				return List.of();
+			}
+			try {
+				List<MemoryStore.Memory> found = AgentRunner.this.memory.search(this.request.memoryOwner(spec.name()),
+						this.request.text(), spec.memory().recall(), embedding);
+				if (!found.isEmpty()) {
+					emit("", "memory.recalled",
+							Map.of("items", found.stream().map(MemoryStore.Memory::text).toList()));
+				}
+				return found;
+			}
+			catch (RuntimeException ex) {
+				emit("", "memory.recalled", Map.of("items", List.of(), "error", message(ex)));
+				return List.of();
+			}
+		}
+
+		private Map<String, ToolCallback> tools(AgentSpec spec, EmbeddingModel embedding, String model,
+				Map<String, String> toolBlocks) {
+			Map<String, ToolCallback> tools = new LinkedHashMap<>();
+			if (!AgentRunner.this.models.supportsTools(model)) {
+				emit(spec.name() + "/", "model.notools", Map.of("model", model, "message",
+						model + " has no native tool calling: " + spec.name() + " runs as a plain chat model"));
+				return tools;
+			}
+			for (String toolset : spec.tools()) {
+				AgentRunner.this.catalog.callbacks(List.of(toolset))
+					.forEach(t -> add(tools, toolBlocks, t, "tools:" + toolset));
+			}
+			for (AgentSpec.McpServer server : spec.mcp()) {
+				List<ToolCallback> mcpTools = AgentRunner.this.mcp.tools(server);
+				McpConnections.Connection connection = AgentRunner.this.mcp.connect(server);
+				if (!connection.connected()) {
+					emit(spec.name() + "/", "mcp.error",
+							Map.of("server", server.name(), "error", String.valueOf(connection.error())));
+				}
+				mcpTools.forEach(t -> add(tools, toolBlocks, t, "mcp:" + server.name()));
+			}
+			String source = "run " + this.runId.substring(0, 8);
+			if (spec.memory().longTerm()) {
+				objects(new MemoryTools(AgentRunner.this.memory, this.request.memoryOwner(spec.name()), source,
+						embedding))
+					.forEach(t -> add(tools, toolBlocks, t, "memory"));
+			}
+			if (!spec.knowledge().isEmpty()) {
+				objects(new KnowledgeTools(AgentRunner.this.knowledge, spec.knowledge(), embedding))
+					.forEach(t -> add(tools, toolBlocks, t, "knowledge"));
+			}
+			if (spec.models().vision() != null && !spec.models().vision().isBlank()) {
+				ChatModel vision = AgentRunner.this.models.chat(spec.models().vision(), 0.1, OllamaModels.DEFAULT_CONTEXT);
+				objects(new VisionTools(vision, this.request.images()))
+					.forEach(t -> add(tools, toolBlocks, t, "vision"));
+			}
+			return tools;
+		}
+
+		private String instructions(AgentSpec spec, List<MemoryStore.Memory> recalled, Map<String, String> toolBlocks,
+				boolean top) {
+			ZonedDateTime now = ZonedDateTime.now(AgentRunner.this.zone);
+			StringBuilder out = new StringBuilder(spec.instructions() == null || spec.instructions().isBlank()
+					? "You are a helpful assistant." : spec.instructions().strip());
+			out.append("\n\nNow: ")
+				.append(now.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.ENGLISH))
+				.append(", ")
+				.append(now.toLocalDate())
+				.append(' ')
+				.append(now.toLocalTime().withSecond(0).withNano(0))
+				.append(" (")
+				.append(AgentRunner.this.zone)
+				.append(").");
+			if (!toolBlocks.isEmpty()) {
+				out.append("\nWhen a tool can answer or act, call it instead of guessing. Only call tools that exist.");
+			}
+			if (!spec.team().isEmpty()) {
+				out.append("\nYour team: ")
+					.append(String.join(", ", spec.team()))
+					.append(". Delegate a task to a teammate by calling the tool with its name, then use its answer.");
+			}
+			if (!recalled.isEmpty()) {
+				out.append("\n\nWhat you remember about the user:");
+				recalled.forEach(m -> out.append("\n- ").append(m.text()));
+			}
+			if (top && !this.request.images().isEmpty()) {
+				out.append(toolBlocks.containsValue("vision")
+						? "\n\nThe user attached image(s): call lookAtImage to see them before answering."
+						: "\n\nThe user attached image(s), but you cannot see images: say so.");
+			}
+			return out.toString();
+		}
+
+		private void translate(AgentEvent event) {
+			long now = System.currentTimeMillis();
+			String path = event.path() == null ? "" : event.path();
+			String agent = agentOf(path);
+			switch (event) {
+				case ModelCallStartedEvent e -> {
+					this.modelStarted.put(path, now);
+					emit(path, "model.started", Map.of("model", this.agentModels.getOrDefault(agent, "")));
+				}
+				case ModelFrameEvent e when e.frame() instanceof TextDelta delta -> {
+					if (this.ttft == 0) {
+						this.ttft = now - this.t0;
+					}
+					emit(path, "text", Map.of("delta", delta.text()));
+				}
+				case ModelFrameEvent e when e.frame() instanceof ReasoningDelta delta -> emit(path, "reasoning",
+						Map.of("delta", delta.text() == null ? "" : delta.text()));
+				case ModelCallCompletedEvent e -> {
+					long ms = now - this.modelStarted.getOrDefault(path, now);
+					Usage usage = e.response() == null || e.response().getMetadata() == null ? null
+							: e.response().getMetadata().getUsage();
+					int in = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
+					int out = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+					synchronized (this) {
+						this.modelMs += ms;
+						this.modelCalls++;
+						this.promptTokens += in;
+						this.completionTokens += out;
+					}
+					List<String> calls = e.response() == null || e.response().getResult() == null ? List.of()
+							: e.response().getResult().getOutput().getToolCalls().stream()
+								.map(AssistantMessage.ToolCall::name)
+								.toList();
+					emit(path, "model.completed",
+							Map.of("model", this.agentModels.getOrDefault(agent, ""), "ms", ms, "promptTokens", in,
+									"completionTokens", out, "toolCalls", calls, "tokensPerSecond",
+									ms == 0 ? 0 : round(out * 1000.0 / ms)));
+				}
+				case ModelCallFailedEvent e -> emit(path, "model.failed", Map.of("error", message(e.error())));
+				case ToolCallStartedEvent e -> {
+					synchronized (this) {
+						this.toolCalls++;
+					}
+					this.toolStarted.put(path + e.name(), now);
+					emit(path, "tool.started",
+							Map.of("name", e.name(), "arguments", nullToEmpty(e.arguments()), "block", block(agent, e.name())));
+				}
+				case ToolCallCompletedEvent e -> {
+					String result = nullToEmpty(e.result());
+					emit(path, "tool.completed", Map.of("name", e.name(), "block", block(agent, e.name()), "ms",
+							now - this.toolStarted.getOrDefault(path + e.name(), now), "result",
+							result.length() > MAX_TOOL_RESULT ? result.substring(0, MAX_TOOL_RESULT) + "…" : result));
+				}
+				case ToolCallFailedEvent e -> {
+					synchronized (this) {
+						this.toolErrors++;
+					}
+					emit(path, "tool.failed", Map.of("name", e.name(), "error", message(e.error())));
+				}
+				case RepairEvent e -> {
+					synchronized (this) {
+						this.repairs++;
+					}
+					emit(path, "repair", Map.of("kind", e.kind(), "detail", e.detail()));
+				}
+				case ConfirmationEvent e -> emit(path, "confirm.required",
+						Map.of("id", e.id(), "tool", e.tool(), "arguments", nullToEmpty(e.arguments())));
+				default -> {
+				}
+			}
+		}
+
+		/** The agent a context path belongs to: its deepest known segment, else the top agent. */
+		private String agentOf(String path) {
+			String[] segments = path.split("/");
+			for (int i = segments.length - 1; i >= 0; i--) {
+				String segment = segments[i];
+				int bracket = segment.indexOf('[');
+				if (bracket >= 0 && segment.endsWith("]")) {
+					segment = segment.substring(bracket + 1, segment.length() - 1);
+				}
+				String agent = this.pathAgents.get(segment);
+				if (agent != null) {
+					return agent;
+				}
+			}
+			return this.topAgent;
+		}
+
+		private String block(String agent, String tool) {
+			Map<String, String> b = this.blocks.get(agent);
+			return b == null ? "tools" : b.getOrDefault(tool, "tools");
+		}
+
+		private void add(Map<String, ToolCallback> tools, Map<String, String> blocks, ToolCallback tool, String block) {
+			String name = tool.getToolDefinition().name();
+			tools.put(name, tool);
+			blocks.put(name, block);
+		}
+
+		private void emit(String path, String type, Map<String, Object> data) {
+			Map<String, Object> withAgent = new LinkedHashMap<>(data);
+			withAgent.putIfAbsent("agent", agentOf(path));
+			withAgent.put("path", path);
+			ForjaEvent event = new ForjaEvent(type, System.currentTimeMillis() - this.t0, withAgent);
+			this.trace.add(event);
+			try {
+				this.sink.accept(event);
+			}
+			catch (RuntimeException ex) {
+				// the viewer left: the run goes on and is still recorded
+			}
+		}
+
+	}
+
+	private static String render(String template, Map<String, String> outputs, String previous) {
+		if (template == null || template.isBlank()) {
+			return previous;
+		}
+		String text = template.replace("{{previous}}", previous == null ? "" : previous);
+		for (Map.Entry<String, String> e : outputs.entrySet()) {
+			text = text.replace("{{" + e.getKey() + "}}", e.getValue());
+		}
+		return text;
+	}
+
+	private static List<ToolCallback> objects(Object toolObject) {
+		return List.of(MethodToolCallbackProvider.builder().toolObjects(toolObject).build().getToolCallbacks());
+	}
+
+	private static String message(Throwable ex) {
+		Throwable root = ex;
+		while (root.getCause() != null && root.getCause() != root) {
+			root = root.getCause();
+		}
+		String m = root.getMessage();
+		return m == null || m.isBlank() ? root.getClass().getSimpleName() : m;
+	}
+
+	private static String nullToEmpty(String s) {
+		return s == null ? "" : s;
+	}
+
+	private static double round(double v) {
+		return Math.round(v * 10) / 10.0;
+	}
+
+}

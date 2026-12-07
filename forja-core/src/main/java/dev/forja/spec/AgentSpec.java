@@ -1,0 +1,103 @@
+package dev.forja.spec;
+
+import java.util.List;
+import java.util.Map;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+/**
+ * Everything that defines an agent. This is what the Studio's workbench edits and what
+ * lives in {@code agents/<name>.yaml}.
+ *
+ * <pre>
+ * name: assistant
+ * models:
+ *   chat: qwen2.5:7b
+ * instructions: You are a personal assistant. Be brief.
+ * tools: [clock, notes]
+ * </pre>
+ *
+ * Only {@code name} and {@code models.chat} are required: every other block is optional
+ * and plugs into the agent when present. {@code team} lists other agents this one can
+ * delegate to: each of them becomes a tool, named after the agent.
+ */
+@JsonInclude(JsonInclude.Include.NON_EMPTY)
+public record AgentSpec(String name, String description, Models models, String instructions, List<String> tools,
+		List<String> confirm, Memory memory, List<McpServer> mcp, List<String> knowledge, List<String> team,
+		Options options) {
+
+	public AgentSpec {
+		tools = tools == null ? List.of() : List.copyOf(tools);
+		confirm = confirm == null ? List.of() : List.copyOf(confirm);
+		mcp = mcp == null ? List.of() : List.copyOf(mcp);
+		knowledge = knowledge == null ? List.of() : List.copyOf(knowledge);
+		team = team == null ? List.of() : List.copyOf(team);
+		memory = memory == null ? Memory.DEFAULT : memory;
+		options = options == null ? Options.DEFAULT : options;
+	}
+
+	/**
+	 * One open-weight model per role, so each job goes to the smallest model that can do it.
+	 *
+	 * @param chat the model driving the agent loop and calling tools (required)
+	 * @param router a small model that sends hard requests to {@code reasoning}
+	 * @param reasoning a bigger model, used only when the router asks for it
+	 * @param vision a multimodal model, exposed to the agent as the {@code look_at_image} tool
+	 * @param embedding the embedding model behind long-term memory and knowledge search
+	 */
+	@JsonInclude(JsonInclude.Include.NON_EMPTY)
+	public record Models(String chat, String router, String reasoning, String vision, String embedding) {
+	}
+
+	/**
+	 * @param turns how many recent turns of the conversation the agent keeps (short-term)
+	 * @param longTerm whether the agent can remember facts across conversations
+	 * @param recall how many remembered facts are recalled before each answer
+	 */
+	public record Memory(Integer turns, Boolean longTerm, Integer recall) {
+
+		public static final Memory DEFAULT = new Memory(8, true, 3);
+
+		public Memory {
+			turns = turns == null || turns < 1 ? 8 : turns;
+			longTerm = longTerm == null || longTerm;
+			recall = recall == null || recall < 0 ? 3 : recall;
+		}
+
+	}
+
+	/**
+	 * An MCP server whose tools the agent can call: {@code stdio} runs a command,
+	 * {@code http} connects to a Streamable HTTP endpoint.
+	 */
+	@JsonInclude(JsonInclude.Include.NON_EMPTY)
+	public record McpServer(String name, String transport, String command, List<String> args,
+			Map<String, String> env, String url, List<String> tools) {
+	}
+
+	/**
+	 * Generation settings, tuned by default for a CPU-only box.
+	 *
+	 * @param temperature low by default: tool calling needs precision, not creativity
+	 * @param contextWindow tokens of context given to the model. Keep it the same for every
+	 * agent sharing a model: Ollama reloads the whole model when it changes
+	 * @param maxSteps upper bound on model calls in a single run
+	 */
+	public record Options(Double temperature, Integer contextWindow, Integer maxSteps) {
+
+		public static final Options DEFAULT = new Options(0.2, 4096, 8);
+
+		public Options {
+			temperature = temperature == null ? 0.2 : temperature;
+			contextWindow = contextWindow == null || contextWindow < 1024 ? 4096 : contextWindow;
+			maxSteps = maxSteps == null || maxSteps < 1 ? 8 : maxSteps;
+		}
+
+	}
+
+	/** The tools that need a human "yes" before they run. */
+	public boolean needsConfirmation(String toolName) {
+		return this.confirm.contains(toolName);
+	}
+
+}

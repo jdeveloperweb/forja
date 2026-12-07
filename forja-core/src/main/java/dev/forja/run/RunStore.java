@@ -1,0 +1,132 @@
+package dev.forja.run;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Every run, with its numbers and its full trace: the raw material of the metrics screen.
+ */
+public class RunStore {
+
+	private static final JsonMapper JSON = JsonMapper.builder().build();
+
+	private final JdbcClient jdbc;
+
+	public RunStore(JdbcClient jdbc) {
+		this.jdbc = jdbc;
+	}
+
+	public void save(RunRecord r, List<ForjaEvent> trace) {
+		this.jdbc.sql("""
+				INSERT OR REPLACE INTO forja_runs(id, agent, session, model, input, output, status, started_at,
+				  duration_ms, ttft_ms, prompt_tokens, completion_tokens, model_calls, model_ms, tool_calls, tool_errors,
+				  repairs, error, source, trace)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+			.params(r.id(), r.agent(), r.session(), r.model(), r.input(), r.output(), r.status(), r.startedAt(),
+					r.durationMs(), r.ttftMs(), r.promptTokens(), r.completionTokens(), r.modelCalls(), r.modelMs(), r.toolCalls(),
+					r.toolErrors(), r.repairs(), r.error(), r.source(), JSON.writeValueAsString(trace))
+			.update();
+	}
+
+	public List<RunRecord> list(String agent, String source, int limit) {
+		StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM forja_runs WHERE 1 = 1");
+		List<Object> params = new ArrayList<>();
+		if (agent != null && !agent.isBlank()) {
+			sql.append(" AND agent = ?");
+			params.add(agent);
+		}
+		if (source != null && !source.isBlank()) {
+			sql.append(" AND source = ?");
+			params.add(source);
+		}
+		sql.append(" ORDER BY started_at DESC LIMIT ?");
+		params.add(limit);
+		return this.jdbc.sql(sql.toString()).params(params).query(RunStore::map).list();
+	}
+
+	public RunWithTrace get(String id) {
+		return this.jdbc.sql("SELECT " + COLUMNS + ", trace FROM forja_runs WHERE id = ?")
+			.param(id)
+			.query((rs, i) -> new RunWithTrace(map(rs, i),
+					JSON.readValue(rs.getString("trace"), new TypeReference<List<ForjaEvent>>() {
+					})))
+			.optional()
+			.orElseThrow(() -> new IllegalArgumentException("No run " + id));
+	}
+
+	/** Per model numbers for an agent (or all agents), for runs started after {@code since}. */
+	public List<ModelStats> stats(String agent, long since) {
+		List<RunRecord> runs = this.jdbc
+			.sql("SELECT " + COLUMNS + " FROM forja_runs WHERE started_at >= ?"
+					+ (agent == null || agent.isBlank() ? "" : " AND agent = ?") + " ORDER BY started_at")
+			.params(agent == null || agent.isBlank() ? List.of(since) : List.of(since, agent))
+			.query(RunStore::map)
+			.list();
+		Map<String, List<RunRecord>> byModel = new java.util.TreeMap<>();
+		runs.forEach(r -> byModel.computeIfAbsent(r.model() == null ? "?" : r.model(), k -> new ArrayList<>()).add(r));
+		List<ModelStats> stats = new ArrayList<>();
+		byModel.forEach((model, list) -> stats.add(ModelStats.of(model, list)));
+		return stats;
+	}
+
+	public int clear(String agent) {
+		return agent == null ? this.jdbc.sql("DELETE FROM forja_runs").update()
+				: this.jdbc.sql("DELETE FROM forja_runs WHERE agent = ?").param(agent).update();
+	}
+
+	private static final String COLUMNS = "id, agent, session, model, input, output, status, started_at, duration_ms, "
+			+ "ttft_ms, prompt_tokens, completion_tokens, model_calls, model_ms, tool_calls, tool_errors, repairs, error, source";
+
+	private static RunRecord map(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+		return new RunRecord(rs.getString("id"), rs.getString("agent"), rs.getString("session"), rs.getString("model"),
+				rs.getString("input"), rs.getString("output"), rs.getString("status"), rs.getLong("started_at"),
+				rs.getLong("duration_ms"), rs.getLong("ttft_ms"), rs.getInt("prompt_tokens"),
+				rs.getInt("completion_tokens"), rs.getInt("model_calls"), rs.getLong("model_ms"), rs.getInt("tool_calls"),
+				rs.getInt("tool_errors"), rs.getInt("repairs"), rs.getString("error"), rs.getString("source"));
+	}
+
+	public record RunRecord(String id, String agent, String session, String model, String input, String output,
+			String status, long startedAt, long durationMs, long ttftMs, int promptTokens, int completionTokens,
+			int modelCalls, long modelMs, int toolCalls, int toolErrors, int repairs, String error, String source) {
+	}
+
+	public record RunWithTrace(RunRecord run, List<ForjaEvent> trace) {
+	}
+
+	public record ModelStats(String model, int runs, int failed, long p50Ms, long p95Ms, long ttftP50Ms,
+			double avgCompletionTokens, double tokensPerSecond, double toolCallsPerRun, double toolErrorRate,
+			double repairsPerRun) {
+
+		static ModelStats of(String model, List<RunRecord> runs) {
+			List<Long> durations = runs.stream().map(RunRecord::durationMs).sorted().toList();
+			List<Long> ttft = runs.stream().map(RunRecord::ttftMs).filter(t -> t > 0).sorted().toList();
+			int failed = (int) runs.stream().filter(r -> !"completed".equals(r.status())).count();
+			long tokens = runs.stream().mapToLong(RunRecord::completionTokens).sum();
+			long time = runs.stream().mapToLong(RunRecord::modelMs).sum();
+			int toolCalls = runs.stream().mapToInt(RunRecord::toolCalls).sum();
+			int toolErrors = runs.stream().mapToInt(RunRecord::toolErrors).sum();
+			int repairs = runs.stream().mapToInt(RunRecord::repairs).sum();
+			int n = runs.size();
+			return new ModelStats(model, n, failed, percentile(durations, 50), percentile(durations, 95),
+					percentile(ttft, 50), n == 0 ? 0 : (double) tokens / n, time == 0 ? 0 : tokens * 1000.0 / time,
+					n == 0 ? 0 : (double) toolCalls / n, toolCalls == 0 ? 0 : (double) toolErrors / toolCalls,
+					n == 0 ? 0 : (double) repairs / n);
+		}
+
+		private static long percentile(List<Long> sorted, int p) {
+			if (sorted.isEmpty()) {
+				return 0;
+			}
+			int index = (int) Math.ceil(p / 100.0 * sorted.size()) - 1;
+			return sorted.get(Math.max(0, Math.min(sorted.size() - 1, index)));
+		}
+
+	}
+
+}

@@ -1,0 +1,133 @@
+package dev.forja.config;
+
+import java.nio.file.Path;
+import java.time.ZoneId;
+
+import javax.sql.DataSource;
+
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
+import org.springframework.ai.session.SessionService;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
+
+import dev.forja.crivo.Crivo;
+import dev.forja.flow.Approvals;
+import dev.forja.flow.FlowStore;
+import dev.forja.knowledge.KnowledgeStore;
+import dev.forja.mcp.McpConnections;
+import dev.forja.memory.MemoryStore;
+import dev.forja.model.OllamaModels;
+import dev.forja.reliability.Confirmations;
+import dev.forja.run.AgentRunner;
+import dev.forja.run.RunStore;
+import dev.forja.spec.AgentSpecStore;
+import dev.forja.tool.ToolCatalog;
+import dev.forja.tool.builtin.ClockTools;
+import dev.forja.tool.builtin.WebSearchTools;
+
+/**
+ * Everything Forja needs, wired from {@code forja.*} properties.
+ */
+@AutoConfiguration(beforeName = "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration")
+@EnableConfigurationProperties(ForjaProperties.class)
+public class ForjaAutoConfiguration {
+
+	@Bean
+	ForjaDatabase forjaDatabase(ForjaProperties props) {
+		return new ForjaDatabase(Path.of(props.dataDir()));
+	}
+
+	/** The application gets the same SQLite database, unless it brings its own. */
+	@Bean
+	@ConditionalOnMissingBean(DataSource.class)
+	DataSource dataSource(ForjaDatabase db) {
+		return db.dataSource();
+	}
+
+	@Bean
+	ZoneId forjaZone(ForjaProperties props) {
+		return props.zone() == null || props.zone().isBlank() ? ZoneId.systemDefault() : ZoneId.of(props.zone());
+	}
+
+	@Bean
+	AgentSpecStore agentSpecStore(ForjaProperties props) {
+		return new AgentSpecStore(Path.of(props.agentsDir()));
+	}
+
+	@Bean
+	FlowStore flowStore(ForjaProperties props) {
+		return new FlowStore(Path.of(props.flowsDir()));
+	}
+
+	@Bean
+	Approvals approvals() {
+		return new Approvals();
+	}
+
+	@Bean
+	OllamaModels ollamaModels(ForjaProperties props) {
+		return new OllamaModels(props.ollamaUrl(), props.keepAlive());
+	}
+
+	@Bean
+	ToolCatalog toolCatalog(ApplicationContext context, ForjaProperties props, ZoneId forjaZone) {
+		ToolCatalog catalog = new ToolCatalog(context);
+		catalog.register("clock", "Date, time and calendar math", new ClockTools(forjaZone));
+		if (props.searxngUrl() != null && !props.searxngUrl().isBlank()) {
+			catalog.register("web-search", "Search the web through your own SearXNG",
+					new WebSearchTools(props.searxngUrl(), props.searchLanguage()));
+		}
+		return catalog;
+	}
+
+	@Bean
+	McpConnections mcpConnections() {
+		return new McpConnections();
+	}
+
+	@Bean
+	MemoryStore memoryStore(ForjaDatabase db) {
+		return new MemoryStore(db.jdbc());
+	}
+
+	@Bean
+	KnowledgeStore knowledgeStore(ForjaDatabase db) {
+		return new KnowledgeStore(db.jdbc());
+	}
+
+	@Bean
+	RunStore runStore(ForjaDatabase db) {
+		return new RunStore(db.jdbc());
+	}
+
+	@Bean
+	Confirmations confirmations() {
+		return new Confirmations();
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	SessionService forjaSessionService() {
+		return DefaultSessionService.builder().sessionRepository(InMemorySessionRepository.builder().build()).build();
+	}
+
+	@Bean
+	AgentRunner agentRunner(ForjaProperties props, AgentSpecStore specs, FlowStore flows, OllamaModels models, ToolCatalog catalog,
+			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
+			Confirmations confirmations, Approvals approvals, SessionService sessions, ZoneId forjaZone) {
+		AgentRunner runner = new AgentRunner(specs, flows, models, catalog, mcp, memory, knowledge, runs,
+				confirmations, approvals, sessions, forjaZone);
+		runner.setEmbeddingModel(props.embeddingModel());
+		return runner;
+	}
+
+	@Bean
+	Crivo crivo(ForjaProperties props, AgentRunner runner, OllamaModels models, ForjaDatabase db) {
+		return new Crivo(Path.of(props.crivoDir()), runner, models, db.jdbc());
+	}
+
+}

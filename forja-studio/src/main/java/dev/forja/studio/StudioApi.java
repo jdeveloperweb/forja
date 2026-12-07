@@ -1,0 +1,379 @@
+package dev.forja.studio;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+import org.springframework.ai.content.Media;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.MimeType;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+import dev.forja.config.ForjaProperties;
+import dev.forja.crivo.Crivo;
+import dev.forja.flow.FlowSpec;
+import dev.forja.flow.FlowStore;
+import dev.forja.knowledge.KnowledgeStore;
+import dev.forja.mcp.McpConnections;
+import dev.forja.memory.MemoryStore;
+import dev.forja.model.OllamaModels;
+import dev.forja.reliability.Confirmations;
+import dev.forja.run.AgentRunner;
+import dev.forja.run.ForjaEvent;
+import dev.forja.run.RunStore;
+import dev.forja.spec.AgentSpec;
+import dev.forja.spec.AgentSpecStore;
+import dev.forja.tool.ToolCatalog;
+
+/**
+ * The HTTP API behind the Studio. Runs stream their steps as Server-Sent Events.
+ */
+@RestController
+@RequestMapping("/forja/api")
+public class StudioApi {
+
+	private final AgentSpecStore agents;
+
+	private final FlowStore flows;
+
+	private final OllamaModels models;
+
+	private final ToolCatalog catalog;
+
+	private final McpConnections mcp;
+
+	private final MemoryStore memory;
+
+	private final KnowledgeStore knowledge;
+
+	private final RunStore runs;
+
+	private final Confirmations confirmations;
+
+	private final AgentRunner runner;
+
+	private final Crivo crivo;
+
+	private final ForjaProperties props;
+
+	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+
+	public StudioApi(AgentSpecStore agents, FlowStore flows, OllamaModels models, ToolCatalog catalog,
+			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
+			Confirmations confirmations, AgentRunner runner, Crivo crivo, ForjaProperties props) {
+		this.agents = agents;
+		this.flows = flows;
+		this.models = models;
+		this.catalog = catalog;
+		this.mcp = mcp;
+		this.memory = memory;
+		this.knowledge = knowledge;
+		this.runs = runs;
+		this.confirmations = confirmations;
+		this.runner = runner;
+		this.crivo = crivo;
+		this.props = props;
+	}
+
+	/** Everything the workbench palette needs, in one call. */
+	@GetMapping("/overview")
+	public Map<String, Object> overview() {
+		Map<String, Object> out = new LinkedHashMap<>();
+		boolean up = this.models.reachable();
+		out.put("ollama", Map.of("url", this.props.ollamaUrl(), "reachable", up));
+		out.put("models", up ? this.models.list() : List.of());
+		out.put("toolsets", this.catalog.toolsets()
+			.stream()
+			.map(t -> Map.of("name", t.name(), "description", t.description(), "tools", t.tools()))
+			.toList());
+		out.put("agents", this.agents.list());
+		out.put("flows", this.flows.list());
+		out.put("knowledge", this.knowledge.bases());
+		out.put("mcp", this.mcp.status()
+			.stream()
+			.map(c -> Map.of("name", c.name(), "connected", c.connected(), "tools", c.tools(), "error",
+					c.error() == null ? "" : c.error()))
+			.toList());
+		out.put("embeddingModel", this.props.embeddingModel() == null ? "" : this.props.embeddingModel());
+		out.put("webSearch", this.props.searxngUrl() != null && !this.props.searxngUrl().isBlank());
+		return out;
+	}
+
+	// ---- agents ----
+
+	@GetMapping("/agents/{name}")
+	public Map<String, Object> agent(@PathVariable String name) {
+		AgentSpec spec = this.agents.get(name);
+		return Map.of("spec", spec, "yaml", this.agents.toYaml(spec));
+	}
+
+	@PutMapping("/agents/{name}")
+	public Map<String, Object> saveAgent(@PathVariable String name, @RequestBody AgentSpec spec) {
+		if (!name.equals(spec.name())) {
+			this.agents.delete(name);
+		}
+		AgentSpec saved = this.agents.save(spec);
+		return Map.of("spec", saved, "yaml", this.agents.toYaml(saved));
+	}
+
+	/** Shows the YAML of a spec being edited, without saving it. */
+	@PostMapping("/agents/preview")
+	public Map<String, Object> previewAgent(@RequestBody AgentSpec spec) {
+		return Map.of("yaml", this.agents.toYaml(spec));
+	}
+
+	@PostMapping("/agents/parse")
+	public AgentSpec parseAgent(@RequestBody Map<String, String> body) {
+		return this.agents.parse(body.get("yaml"));
+	}
+
+	@DeleteMapping("/agents/{name}")
+	public void deleteAgent(@PathVariable String name) {
+		this.agents.delete(name);
+	}
+
+	// ---- flows ----
+
+	@GetMapping("/flows/{name}")
+	public Map<String, Object> flow(@PathVariable String name) {
+		FlowSpec flow = this.flows.find(name).orElseThrow(() -> new IllegalArgumentException("No flow " + name));
+		return Map.of("spec", flow, "yaml", this.flows.toYaml(flow));
+	}
+
+	@PutMapping("/flows/{name}")
+	public Map<String, Object> saveFlow(@PathVariable String name, @RequestBody FlowSpec flow) {
+		if (!name.equals(flow.name())) {
+			this.flows.delete(name);
+		}
+		FlowSpec saved = this.flows.save(flow);
+		return Map.of("spec", saved, "yaml", this.flows.toYaml(saved));
+	}
+
+	@DeleteMapping("/flows/{name}")
+	public void deleteFlow(@PathVariable String name) {
+		this.flows.delete(name);
+	}
+
+	// ---- runs ----
+
+	/**
+	 * Runs an agent or a flow, streaming each step. Body: {@code agent} or {@code flow},
+	 * {@code text}, optional {@code session} and {@code images} (data URLs).
+	 */
+	@PostMapping("/run")
+	public SseEmitter run(@RequestBody RunBody body) {
+		SseEmitter emitter = new SseEmitter(0L);
+		List<Media> images = new ArrayList<>();
+		for (String dataUrl : body.images() == null ? List.<String>of() : body.images()) {
+			images.add(media(dataUrl));
+		}
+		AgentRunner.Request request = body.flow() != null && !body.flow().isBlank()
+				? AgentRunner.Request.flow(body.flow(), body.text(), "studio")
+				: AgentRunner.Request.agent(body.agent(), body.session(), body.text(), images, "studio");
+		this.runner.start(request, sse(emitter, "run.completed", "run.failed"));
+		return emitter;
+	}
+
+	@PostMapping("/runs/{id}/cancel")
+	public Map<String, Object> cancel(@PathVariable String id) {
+		return Map.of("cancelled", this.runner.cancel(id));
+	}
+
+	@GetMapping("/runs")
+	public List<RunStore.RunRecord> runs(@RequestParam(required = false) String agent,
+			@RequestParam(required = false) String source, @RequestParam(defaultValue = "50") int limit) {
+		return this.runs.list(agent, source, Math.min(limit, 500));
+	}
+
+	@GetMapping("/runs/{id}")
+	public RunStore.RunWithTrace runDetail(@PathVariable String id) {
+		return this.runs.get(id);
+	}
+
+	@GetMapping("/metrics")
+	public List<RunStore.ModelStats> metrics(@RequestParam(required = false) String agent,
+			@RequestParam(defaultValue = "168") int hours) {
+		return this.runs.stats(agent, System.currentTimeMillis() - hours * 3_600_000L);
+	}
+
+	@GetMapping("/confirmations")
+	public List<Map<String, Object>> confirmations() {
+		return this.confirmations.list()
+			.stream()
+			.map(p -> Map.<String, Object>of("id", p.id(), "agent", p.agent(), "tool", p.tool(), "arguments",
+					p.arguments(), "createdAt", p.createdAt()))
+			.toList();
+	}
+
+	@PostMapping("/confirmations/{id}")
+	public Map<String, Object> confirm(@PathVariable String id, @RequestBody Map<String, Object> body) {
+		return Map.of("result", this.runner.confirm(id, Boolean.TRUE.equals(body.get("approved"))));
+	}
+
+	@PostMapping("/approvals/{id}")
+	public Map<String, Object> approve(@PathVariable String id, @RequestBody Map<String, Object> body) {
+		return Map.of("answered", this.runner.approve(id, Boolean.TRUE.equals(body.get("approved")),
+				body.get("comment") == null ? "" : String.valueOf(body.get("comment"))));
+	}
+
+	@DeleteMapping("/agents/{name}/sessions/{session}")
+	public void forget(@PathVariable String name, @PathVariable String session) {
+		this.runner.forget(name, session);
+	}
+
+	// ---- memory ----
+
+	@GetMapping("/agents/{name}/memories")
+	public List<MemoryStore.Memory> memories(@PathVariable String name) {
+		return this.memory.list(name);
+	}
+
+	@PostMapping("/agents/{name}/memories")
+	public MemoryStore.Memory addMemory(@PathVariable String name, @RequestBody Map<String, String> body) {
+		return this.memory.save(name, body.get("text"), "added in the Studio",
+				this.models.embeddingIfInstalled(embeddingFor(name)));
+	}
+
+	@PutMapping("/memories/{id}")
+	public void updateMemory(@PathVariable long id, @RequestBody Map<String, String> body) {
+		this.memory.update(id, body.get("text"));
+	}
+
+	@DeleteMapping("/memories/{id}")
+	public void deleteMemory(@PathVariable long id) {
+		this.memory.delete(id);
+	}
+
+	// ---- knowledge ----
+
+	@GetMapping("/knowledge/{base}")
+	public List<KnowledgeStore.Document> documents(@PathVariable String base) {
+		return this.knowledge.documents(base);
+	}
+
+	@PostMapping("/knowledge/{base}")
+	public Map<String, Object> ingest(@PathVariable String base, @RequestBody Map<String, String> body) {
+		long start = System.currentTimeMillis();
+		var embedding = this.models.embeddingIfInstalled(this.props.embeddingModel());
+		int chunks = this.knowledge.ingest(base, body.get("document"), body.get("text"), embedding);
+		return Map.of("chunks", chunks, "ms", System.currentTimeMillis() - start, "embedded", embedding != null);
+	}
+
+	@GetMapping("/knowledge/{base}/search")
+	public List<KnowledgeStore.Hit> searchKnowledge(@PathVariable String base, @RequestParam String q) {
+		return this.knowledge.search(base, q, 5, this.models.embeddingIfInstalled(this.props.embeddingModel()));
+	}
+
+	@DeleteMapping("/knowledge/{base}/{document}")
+	public void deleteDocument(@PathVariable String base, @PathVariable String document) {
+		this.knowledge.delete(base, document);
+	}
+
+	// ---- crivo ----
+
+	@GetMapping("/crivo/{agent}")
+	public Map<String, Object> crivo(@PathVariable String agent) {
+		return Map.of("yaml", this.crivo.specText(agent), "leaderboard", this.crivo.leaderboard(agent));
+	}
+
+	@PutMapping("/crivo/{agent}")
+	public void saveCrivo(@PathVariable String agent, @RequestBody Map<String, String> body) {
+		this.crivo.saveSpecText(agent, body.get("yaml"));
+	}
+
+	@GetMapping("/crivo/{agent}/{model}")
+	public List<Map<String, Object>> crivoCases(@PathVariable String agent, @PathVariable String model) {
+		return this.crivo.cases(agent, model);
+	}
+
+	@PostMapping("/crivo/{agent}/run")
+	public SseEmitter runCrivo(@PathVariable String agent, @RequestBody Map<String, List<String>> body) {
+		SseEmitter emitter = new SseEmitter(0L);
+		Consumer<ForjaEvent> sink = sse(emitter, "crivo.done", null);
+		this.executor.submit(() -> {
+			try {
+				this.crivo.run(agent, body.getOrDefault("models", List.of()), sink);
+			}
+			catch (RuntimeException ex) {
+				sink.accept(new ForjaEvent("crivo.done", 0, Map.of("error", String.valueOf(ex.getMessage()))));
+			}
+		});
+		return emitter;
+	}
+
+	// ---- data ----
+
+	@DeleteMapping("/data/{kind}")
+	public Map<String, Object> clear(@PathVariable String kind, @RequestParam(required = false) String agent) {
+		int removed = switch (kind) {
+			case "runs" -> this.runs.clear(agent);
+			case "memories" -> this.memory.clear(agent);
+			case "knowledge" -> this.knowledge.clear(agent);
+			case "crivo" -> this.crivo.clear(agent);
+			default -> throw new IllegalArgumentException("Unknown data: " + kind);
+		};
+		return Map.of("removed", removed);
+	}
+
+	@ExceptionHandler(IllegalArgumentException.class)
+	public ResponseEntity<Map<String, String>> badRequest(IllegalArgumentException ex) {
+		return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", String.valueOf(ex.getMessage())));
+	}
+
+	@ExceptionHandler(RuntimeException.class)
+	public ResponseEntity<Map<String, String>> failure(RuntimeException ex) {
+		return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+			.body(Map.of("error", String.valueOf(ex.getMessage())));
+	}
+
+	private String embeddingFor(String agent) {
+		return this.agents.find(agent)
+			.map(a -> a.models().embedding())
+			.filter(e -> e != null && !e.isBlank())
+			.orElse(this.props.embeddingModel());
+	}
+
+	private static Consumer<ForjaEvent> sse(SseEmitter emitter, String last, String lastToo) {
+		return event -> {
+			try {
+				emitter.send(SseEmitter.event().name(event.type()).data(event));
+				if (event.type().equals(last) || event.type().equals(lastToo)) {
+					emitter.complete();
+				}
+			}
+			catch (IOException | IllegalStateException ex) {
+				throw new IllegalStateException("viewer gone", ex);
+			}
+		};
+	}
+
+	private static Media media(String dataUrl) {
+		int comma = dataUrl.indexOf(',');
+		String header = dataUrl.substring(5, comma);
+		String mime = header.replace(";base64", "");
+		byte[] bytes = Base64.getDecoder().decode(dataUrl.substring(comma + 1));
+		return new Media(MimeType.valueOf(mime), new ByteArrayResource(bytes));
+	}
+
+	public record RunBody(String agent, String flow, String session, String text, List<String> images) {
+	}
+
+}

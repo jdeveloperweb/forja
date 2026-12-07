@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: forja-assistant
+  threads:
+    virtual:
+      enabled: true
+
+forja:
+  ollama-url: ${OLLAMA_URL:http://localhost:11434}
+  keep-alive: 30m
+  embedding-model: ${FORJA_EMBEDDING_MODEL:nomic-embed-text}
+  searxng-url: ${SEARXNG_URL:}
+  zone: ${TZ:America/Sao_Paulo}

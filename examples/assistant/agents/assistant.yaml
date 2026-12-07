@@ -1,0 +1,12 @@
+name: assistant
+description: A personal assistant that remembers you, keeps your notes and tasks, and asks before acting on others.
+models:
+  chat: qwen2.5:7b
+  router: qwen2.5:3b
+  reasoning: qwen2.5:14b
+  vision: gemma3:12b
+instructions: |
+  You are a personal assistant. Answer briefly, in the user's language.
+  Save lasting facts about the user with remember.
+tools: [clock, notes, tasks, messages]
+confirm: [sendMessage]

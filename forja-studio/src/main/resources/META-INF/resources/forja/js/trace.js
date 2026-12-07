@@ -1,0 +1,68 @@
+// The x-ray of a run: every step, who did it, how long it took, and what got repaired.
+import { h, icon, fmtMs, COLORS } from "./ui.js";
+
+const ICON = {
+	"route": "route", "memory.recalled": "memory", "model.started": "model", "model.completed": "model",
+	"model.failed": "model", "tool.started": "tools", "tool.completed": "tools", "tool.failed": "tools",
+	"repair": "wrench", "confirm.required": "approve", "approve.required": "approve", "approve.answered": "approve",
+	"step.started": "flow", "step.completed": "flow", "model.notools": "model", "mcp.error": "mcp",
+	"run.completed": "spark", "run.failed": "x",
+};
+
+function blockKind(block) {
+	if (!block) return "tools";
+	if (block.startsWith("team:")) return "team";
+	if (block.startsWith("mcp:")) return "mcp";
+	return { memory: "memory", knowledge: "knowledge", vision: "vision" }[block] || "tools";
+}
+
+function short(s, n = 160) {
+	s = String(s ?? "");
+	return s.length > n ? s.slice(0, n) + "…" : s;
+}
+
+/** One line of the trace, or null for events that are not worth a line. */
+export function traceLine(e, top) {
+	const d = e.data || {};
+	const who = d.agent && d.agent !== top ? h("small", {}, `${d.agent} · `) : null;
+	let body, kind = "model", cls = "";
+	switch (e.type) {
+		case "route": body = [`router ${d.router} said `, h("b", {}, d.decision), ` → ${d.model}`, h("small", {}, ` (${fmtMs(d.ms)})`)]; kind = "model"; break;
+		case "memory.recalled": body = [`recalled ${d.items?.length || 0} memories`, d.items?.length ? h("pre", {}, d.items.join("\n")) : null]; kind = "memory"; break;
+		case "model.completed": body = [`${d.model} answered`, d.toolCalls?.length ? ` → ${d.toolCalls.join(", ")}` : "", h("small", {}, ` ${fmtMs(d.ms)} · ${d.promptTokens} in / ${d.completionTokens} out · ${d.tokensPerSecond} tok/s`)]; kind = "model"; break;
+		case "model.failed": body = `model failed: ${d.error}`; cls = "fail"; break;
+		case "model.notools": body = d.message; cls = "repair"; break;
+		case "tool.started": body = [h("b", {}, d.name), h("small", {}, ` ${short(d.arguments, 200)}`)]; kind = blockKind(d.block); break;
+		case "tool.completed": body = [`${d.name} → `, h("small", {}, fmtMs(d.ms)), h("pre", {}, short(d.result, 600))]; kind = blockKind(d.block); break;
+		case "tool.failed": body = `${d.name} failed: ${d.error}`; kind = "tools"; cls = "fail"; break;
+		case "repair": body = [h("b", {}, "repaired "), d.detail]; kind = "tools"; cls = "repair"; break;
+		case "confirm.required": body = [h("b", {}, "waiting for your approval: "), `${d.tool} ${short(d.arguments, 200)}`]; kind = "approve"; cls = "repair"; break;
+		case "approve.required": body = [h("b", {}, "waiting for your approval at "), d.step]; kind = "approve"; cls = "repair"; break;
+		case "approve.answered": body = `${d.approved ? "approved" : "rejected"} ${d.comment ? "· " + d.comment : ""}`; kind = "approve"; break;
+		case "step.started": body = [h("b", {}, `step ${d.step}`), ` → ${d.agent}`]; kind = "agent"; break;
+		case "step.completed": body = [`step ${d.step} done`, h("pre", {}, short(d.output, 400))]; kind = "agent"; break;
+		case "mcp.error": body = `MCP ${d.server} unavailable: ${d.error}`; kind = "mcp"; cls = "fail"; break;
+		case "run.failed": body = `run failed: ${d.error}`; cls = "fail"; break;
+		default: return null;
+	}
+	const i = h("span", { class: "i", style: { color: COLORS[kind] || "var(--ink)" } }, icon(ICON[e.type] || "spark"));
+	return h("div", { class: "ev " + cls }, h("span", { class: "t" }, fmtMs(e.t)), i, h("div", { class: "w" }, who, body));
+}
+
+export function metaLine(d) {
+	if (!d) return null;
+	return h("div", { class: "meta" },
+		d.model ? h("span", {}, h("b", {}, d.model)) : null,
+		h("span", {}, "total ", h("b", {}, fmtMs(d.durationMs))),
+		d.ttftMs ? h("span", {}, "first word ", h("b", {}, fmtMs(d.ttftMs))) : null,
+		h("span", {}, h("b", {}, d.completionTokens), " tokens"),
+		d.tokensPerSecond ? h("span", {}, h("b", {}, d.tokensPerSecond), " tok/s") : null,
+		h("span", {}, h("b", {}, d.toolCalls), " tool calls"),
+		d.repairs ? h("span", { style: { color: "var(--ember)" } }, h("b", {}, d.repairs), " repairs") : null,
+	);
+}
+
+export function renderTrace(events, top) {
+	const lines = events.map((e) => traceLine(e, top)).filter(Boolean);
+	return h("div", { class: "trace" }, lines.length ? lines : h("div", { class: "muted small" }, "No steps recorded."));
+}

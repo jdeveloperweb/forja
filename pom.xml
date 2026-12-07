@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.2.0</version>
+		<relativePath/>
+	</parent>
+
+	<groupId>dev.forja</groupId>
+	<artifactId>forja-parent</artifactId>
+	<version>0.1.0-SNAPSHOT</version>
+	<packaging>pom</packaging>
+	<name>Forja</name>
+	<description>Model agents on open-weight models that actually work on a CPU-only VPS. Built on Spring AI Agent.</description>
+	<licenses>
+		<license>
+			<name>Apache License 2.0</name>
+			<url>https://www.apache.org/licenses/LICENSE-2.0</url>
+		</license>
+	</licenses>
+
+	<modules>
+		<module>forja-core</module>
+		<module>forja-studio</module>
+		<module>examples/assistant</module>
+		
+		
+	</modules>
+
+	<properties>
+		<java.version>21</java.version>
+		<spring-ai.version>2.1.0</spring-ai.version>
+		<spring-ai-agent.version>0.8.0</spring-ai-agent.version>
+	</properties>
+
+	<dependencyManagement>
+		<dependencies>
+			<dependency>
+				<groupId>org.springframework.ai</groupId>
+				<artifactId>spring-ai-bom</artifactId>
+				<version>${spring-ai.version}</version>
+				<type>pom</type>
+				<scope>import</scope>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework.experimental.ai</groupId>
+				<artifactId>spring-ai-agent</artifactId>
+				<version>${spring-ai-agent.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework.experimental.ai</groupId>
+				<artifactId>spring-ai-agent-session</artifactId>
+				<version>${spring-ai-agent.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>org.springframework.experimental.ai</groupId>
+				<artifactId>spring-ai-agent-test</artifactId>
+				<version>${spring-ai-agent.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>dev.forja</groupId>
+				<artifactId>forja-core</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>dev.forja</groupId>
+				<artifactId>forja-studio</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+		</dependencies>
+	</dependencyManagement>
+</project>

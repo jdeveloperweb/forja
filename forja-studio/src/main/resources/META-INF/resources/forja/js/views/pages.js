@@ -1,0 +1,333 @@
+// The supporting pages: metrics, memory, knowledge, the Crivo, models and data.
+import { api, stream } from "../api.js";
+import { h, icon, swatch, toast, fmtMs, fmtBytes, modal } from "../ui.js";
+import { store, refresh } from "../app.js";
+import { renderTrace, metaLine } from "../trace.js";
+
+const enc = encodeURIComponent;
+
+function head(title, ...right) {
+	return h("div", { class: "page-head" }, h("h1", {}, title), h("div", { class: "grow" }), ...right);
+}
+
+function agentSelect(value, onchange, { all = false } = {}) {
+	return h("select", { class: "input", style: { width: "auto" }, onchange: (e) => onchange(e.target.value) },
+		all ? h("option", { value: "" }, "All agents") : null,
+		store.overview.agents.map((a) => h("option", { value: a.name, selected: a.name === value ? "selected" : null }, a.name)));
+}
+
+function when(ms) {
+	const d = new Date(ms);
+	return d.toLocaleDateString(undefined, { day: "2-digit", month: "short" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+async function showRun(id) {
+	const r = await api.get(`/runs/${id}`);
+	const top = r.run.agent;
+	modal(h("div", {},
+		h("div", { class: "eyebrow" }, `${r.run.source} · ${when(r.run.startedAt)}`),
+		h("h2", {}, top),
+		h("p", { class: "msg you", style: { display: "inline-block" } }, r.run.input),
+		h("div", { class: "answer", style: { whiteSpace: "pre-wrap", margin: "10px 0" } }, r.run.output || r.run.error || ""),
+		metaLine({ ...r.run, tokensPerSecond: r.run.modelMs ? Math.round(r.run.completionTokens * 10000 / r.run.modelMs) / 10 : 0 }),
+		renderTrace(r.trace, top)));
+}
+
+// ---------------------------------------------------------------- metrics
+export async function metricsView() {
+	await refresh();
+	let agent = "", hours = 168;
+	const body = h("div");
+	const el = h("div", { class: "page" },
+		head("Metrics",
+			agentSelect(agent, (v) => { agent = v; load(); }, { all: true }),
+			h("select", { class: "input", style: { width: "auto" }, onchange: (e) => { hours = +e.target.value; load(); } },
+				[[24, "Last 24 h"], [168, "Last 7 days"], [720, "Last 30 days"]].map(([v, l]) => h("option", { value: v, selected: v === hours ? "selected" : null }, l)))),
+		h("p", { class: "lesson" }, "Speed on a CPU is about two numbers: how long until the first word (people feel this), and tokens per second (how long the rest takes). Repairs count the times Forja fixed a malformed tool call from the model."),
+		body);
+
+	async function load() {
+		body.innerHTML = "";
+		const [stats, runs] = await Promise.all([
+			api.get(`/metrics?hours=${hours}${agent ? "&agent=" + enc(agent) : ""}`),
+			api.get(`/runs?limit=100${agent ? "&agent=" + enc(agent) : ""}`),
+		]);
+		const total = stats.reduce((s, m) => s + m.runs, 0);
+		const failed = stats.reduce((s, m) => s + m.failed, 0);
+		const best = [...stats].sort((a, b) => b.tokensPerSecond - a.tokensPerSecond)[0];
+		const fastest = [...stats].filter((m) => m.ttftP50Ms).sort((a, b) => a.ttftP50Ms - b.ttftP50Ms)[0];
+		body.append(h("div", { class: "kpis" },
+			kpi(total, "runs"),
+			kpi(total ? Math.round(100 * (total - failed) / total) + "%" : "–", "finished well"),
+			kpi(fastest ? fmtMs(fastest.ttftP50Ms) : "–", fastest ? `first word · ${fastest.model}` : "first word"),
+			kpi(best ? best.tokensPerSecond : "–", best ? `tok/s · ${best.model}` : "tok/s")));
+		if (!stats.length) { body.append(h("div", { class: "empty" }, "No runs yet. ", h("a", { href: "#/play" }, "Try an agent in the Playground"), ".")); return; }
+		const maxTps = Math.max(...stats.map((m) => m.tokensPerSecond), 1);
+		body.append(h("div", { class: "card" }, h("table", { class: "tbl" },
+			h("thead", {}, h("tr", {}, ["Model", "Runs", "Failed", "p50", "p95", "First word", "Tok/s", "Tools / run", "Tool errors", "Repairs / run"].map((c) => h("th", {}, c)))),
+			h("tbody", {}, stats.map((m) => h("tr", {},
+				h("td", {}, h("b", { class: "mono" }, m.model || "–")),
+				h("td", { class: "num" }, m.runs), h("td", { class: "num" }, m.failed),
+				h("td", { class: "num" }, fmtMs(m.p50Ms)), h("td", { class: "num" }, fmtMs(m.p95Ms)), h("td", { class: "num" }, fmtMs(m.ttftP50Ms)),
+				h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, h("span", { class: "num" }, m.tokensPerSecond), h("div", { class: "bar", style: { width: "70px" } }, h("i", { style: { width: (100 * m.tokensPerSecond / maxTps) + "%" } })))),
+				h("td", { class: "num" }, m.toolCallsPerRun.toFixed(1)), h("td", { class: "num" }, Math.round(m.toolErrorRate * 100) + "%"),
+				h("td", { class: "num" }, m.repairsPerRun.toFixed(2))))))));
+		body.append(h("h4", { class: "eyebrow", style: { margin: "24px 0 8px" } }, "Recent runs"),
+			h("div", { class: "card" }, h("table", { class: "tbl" },
+				h("thead", {}, h("tr", {}, ["When", "Agent", "Model", "Asked", "Took", "First word", "Tools", "Status"].map((c) => h("th", {}, c)))),
+				h("tbody", {}, runs.map((r) => h("tr", { class: "click", onclick: () => showRun(r.id) },
+					h("td", { class: "small" }, when(r.startedAt)), h("td", {}, r.agent), h("td", { class: "mono small" }, r.model || ""),
+					h("td", { class: "small" }, (r.input || "").slice(0, 70)),
+					h("td", { class: "num" }, fmtMs(r.durationMs)), h("td", { class: "num" }, r.ttftMs ? fmtMs(r.ttftMs) : "–"),
+					h("td", { class: "num" }, r.toolCalls + (r.repairs ? ` · ${r.repairs}🔧` : "")),
+					h("td", {}, h("span", { class: "badge" + (r.status === "completed" ? "" : " loaded") }, r.status))))))));
+	}
+	load().catch((e) => toast(e.message, true));
+	return { el };
+}
+
+function kpi(value, label) {
+	return h("div", { class: "card kpi" }, h("b", {}, value), h("span", {}, label));
+}
+
+// ---------------------------------------------------------------- memory
+export async function memoryView(name) {
+	await refresh();
+	const agents = store.overview.agents;
+	const agent = name || agents.find((a) => a.memory?.longTerm !== false)?.name || agents[0]?.name;
+	if (!agent) return h("div", { class: "page" }, head("Memory"), h("div", { class: "empty" }, "Create an agent first."));
+	const spec = agents.find((a) => a.name === agent);
+	const list = h("div", { class: "card" });
+	const text = h("input", { class: "input", placeholder: "A fact the agent should know, e.g. I take my coffee black" });
+	const el = h("div", { class: "page" },
+		head("Memory", agentSelect(agent, (v) => (location.hash = `#/memory/${enc(v)}`))),
+		h("p", { class: "lesson" }, "Long-term memory is a list of facts the agent saved with remember. Before each answer, the closest ones are recalled and given to the model. Edit or remove anything here: it is just rows in SQLite."),
+		spec?.memory?.longTerm === false ? h("p", { class: "muted" }, `${agent} has long-term memory turned off. Turn it on in the Memory step of the builder.`) : null,
+		h("div", { class: "row", style: { marginBottom: "12px" } }, text,
+			h("button", { class: "btn primary", onclick: add }, icon("plus"), "Add"),
+			h("button", { class: "btn danger ghost", onclick: clear }, icon("trash"), "Forget all")),
+		list);
+	text.addEventListener("keydown", (e) => e.key === "Enter" && add());
+
+	async function load() {
+		const items = await api.get(`/agents/${enc(agent)}/memories`);
+		list.innerHTML = "";
+		if (!items.length) list.append(h("div", { class: "empty" }, `${agent} remembers nothing yet. Tell it something about you in the Playground, or add it here.`));
+		for (const m of items) {
+			const t = h("div", { contenteditable: "true", class: "grow", style: { outline: "none" } }, m.text);
+			t.addEventListener("blur", async () => { if (t.textContent.trim() !== m.text) { await api.put(`/memories/${m.id}`, { text: t.textContent.trim() }); toast("Saved"); } });
+			list.append(h("div", { class: "list-item" }, swatch("memory"), h("div", { class: "grow" }, t, h("small", { class: "muted" }, `${m.source || ""} · ${when(m.createdAt)}`)),
+				h("button", { class: "btn ghost", title: "Forget", onclick: async () => { await api.del(`/memories/${m.id}`); load(); } }, icon("x"))));
+		}
+	}
+	async function add() {
+		if (!text.value.trim()) return;
+		await api.post(`/agents/${enc(agent)}/memories`, { text: text.value.trim() });
+		text.value = "";
+		load();
+	}
+	async function clear() {
+		if (!confirm(`Forget everything ${agent} remembers?`)) return;
+		await api.del(`/data/memories?agent=${enc(agent)}`);
+		load();
+	}
+	load().catch((e) => toast(e.message, true));
+	return { el };
+}
+
+// ---------------------------------------------------------------- knowledge
+export async function knowledgeView(name) {
+	await refresh();
+	const bases = store.overview.knowledge;
+	let base = name || bases[0]?.name || "";
+	const docs = h("div", { class: "card" });
+	const hits = h("div");
+	const status = h("div", { class: "small muted" });
+	const nameInput = h("input", { class: "input", placeholder: "new-base", value: base ? "" : "handbook" });
+	const fileInput = h("input", { type: "file", multiple: true, accept: ".txt,.md,.markdown,.csv,.json,.yaml,.yml,.html,.xml,.log", style: { display: "none" } });
+	const drop = h("div", { class: "dropzone", onclick: () => fileInput.click() }, icon("knowledge"), h("div", {}, h("b", {}, "Drop text files here"), " or click to choose. Markdown, text, CSV, JSON…"));
+	const paste = h("textarea", { class: "input", rows: 4, placeholder: "…or paste a text here" });
+	const pasteName = h("input", { class: "input", placeholder: "document name", style: { width: "200px" } });
+	const q = h("input", { class: "input", placeholder: "Ask the base something, the way an agent would" });
+
+	const el = h("div", { class: "page" },
+		head("Knowledge",
+			bases.length ? h("select", { class: "input", style: { width: "auto" }, onchange: (e) => (location.hash = `#/knowledge/${enc(e.target.value)}`) },
+				bases.map((b) => h("option", { value: b.name, selected: b.name === base ? "selected" : null }, `${b.name} · ${b.documents} docs`))) : null,
+			nameInput, h("button", { class: "btn", onclick: () => { const v = nameInput.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-"); if (v) location.hash = `#/knowledge/${enc(v)}`; } }, icon("plus"), "New base")),
+		h("p", { class: "lesson" }, `Documents are cut into chunks${store.overview.embeddingModel ? ` and embedded with ${store.overview.embeddingModel}` : ""}. An agent with this base attached gets a searchKnowledge tool and decides when to use it. Without an embedding model installed, search falls back to keywords.`),
+		base ? h("div", { class: "split" },
+			h("div", {}, h("h4", { class: "eyebrow" }, `Add to ${base}`), drop, fileInput,
+				h("div", { style: { marginTop: "10px", display: "grid", gap: "8px" } }, paste, h("div", { class: "row" }, pasteName, h("button", { class: "btn primary", onclick: () => ingest(pasteName.value || "pasted", paste.value).then(() => { paste.value = ""; }) }, icon("plus"), "Add text"))),
+				status, h("h4", { class: "eyebrow", style: { marginTop: "18px" } }, "Documents"), docs),
+			h("div", {}, h("h4", { class: "eyebrow" }, "Try a search"), h("div", { class: "row" }, q, h("button", { class: "btn", onclick: search }, "Search")), hits))
+			: h("div", { class: "empty" }, "No knowledge bases yet. Name one above and drop your documents in."));
+
+	drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("drop"); });
+	drop.addEventListener("dragleave", () => drop.classList.remove("drop"));
+	drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("drop"); files(e.dataTransfer.files); });
+	fileInput.addEventListener("change", () => files(fileInput.files));
+	q.addEventListener("keydown", (e) => e.key === "Enter" && search());
+
+	async function files(list) {
+		for (const f of list) await ingest(f.name, await f.text());
+	}
+	async function ingest(document, text) {
+		if (!text.trim()) return;
+		status.textContent = `Reading ${document}…`;
+		try {
+			const r = await api.post(`/knowledge/${enc(base)}`, { document, text });
+			status.textContent = `${document}: ${r.chunks} chunks in ${fmtMs(r.ms)}${r.embedded ? "" : " (keywords only: no embedding model)"}`;
+			load();
+		}
+		catch (e) { status.textContent = ""; toast(e.message, true); }
+	}
+	async function load() {
+		const items = await api.get(`/knowledge/${enc(base)}`);
+		docs.innerHTML = "";
+		if (!items.length) docs.append(h("div", { class: "empty" }, "Empty. Drop a file to start."));
+		for (const d of items) docs.append(h("div", { class: "list-item" }, swatch("knowledge"),
+			h("div", { class: "grow" }, h("b", {}, d.name), h("div", { class: "small muted" }, `${d.chunks} chunks · ${Math.round(d.characters / 1000)}k chars · ${when(d.createdAt)}`)),
+			h("button", { class: "btn ghost", title: "Remove", onclick: async () => { await api.del(`/knowledge/${enc(base)}/${enc(d.name)}`); load(); } }, icon("x"))));
+	}
+	async function search() {
+		if (!q.value.trim()) return;
+		const r = await api.get(`/knowledge/${enc(base)}/search?q=${enc(q.value)}`);
+		hits.innerHTML = "";
+		if (!r.length) hits.append(h("div", { class: "empty" }, "Nothing close enough."));
+		for (const x of r) hits.append(h("div", { class: "card pad", style: { marginTop: "8px" } },
+			h("div", { class: "small muted mono" }, `${x.document} #${x.chunk} · score ${x.score.toFixed(2)}`),
+			h("div", { style: { whiteSpace: "pre-wrap", fontSize: "13px", marginTop: "4px" } }, x.text)));
+	}
+	if (base) load().catch(() => null);
+	return { el };
+}
+
+// ---------------------------------------------------------------- crivo
+export async function crivoView(name) {
+	await refresh();
+	const o = store.overview;
+	const agent = name || o.agents[0]?.name;
+	if (!agent) return h("div", { class: "page" }, head("Crivo"), h("div", { class: "empty" }, "Create an agent first."));
+	const data = await api.get(`/crivo/${enc(agent)}`);
+	const spec = o.agents.find((a) => a.name === agent);
+	const toolModels = o.models.filter((m) => m.capabilities.includes("tools"));
+	const chosen = new Set([spec?.models.chat].filter(Boolean));
+	const yaml = h("textarea", { class: "input yaml", rows: 18, spellcheck: "false", style: { fontFamily: "var(--mono)", fontSize: "12.5px" } }, data.yaml || "");
+	const board = h("div");
+	const live = h("div", { class: "trace", style: { maxHeight: "340px", overflow: "auto" } });
+	const runBtn = h("button", { class: "btn primary", onclick: run }, icon("crivo"), "Run the Crivo");
+	let controller = null;
+
+	const el = h("div", { class: "page" },
+		head("Crivo", agentSelect(agent, (v) => (location.hash = `#/crivo/${enc(v)}`))),
+		h("p", { class: "lesson" }, "The Crivo is a sieve: the same test cases, run against each model you pick, scored on whether it called the right tools with the right arguments and answered what was expected. Use it to choose the smallest model that does the job."),
+		h("div", { class: "split" },
+			h("div", {},
+				h("h4", { class: "eyebrow" }, "Models to put through"),
+				h("div", { class: "card pad", style: { display: "grid", gap: "6px" } },
+					toolModels.length ? toolModels.map((m) => h("label", { class: "toggle" },
+						h("input", { type: "checkbox", checked: chosen.has(m.name) ? "checked" : null, onchange: (e) => (e.target.checked ? chosen.add(m.name) : chosen.delete(m.name)) }),
+						h("span", { class: "mono" }, m.name), h("span", { class: "muted small" }, ` ${m.parameters || ""} ${m.loaded ? "· loaded" : ""}`)))
+						: h("div", { class: "muted" }, "No installed model supports tools.")),
+				h("p", { class: "small muted" }, "Each model is loaded in turn: on a CPU server the first case of a model includes its load time, reported separately."),
+				h("div", { class: "row", style: { margin: "10px 0" } }, runBtn),
+				live,
+				h("h4", { class: "eyebrow", style: { marginTop: "18px" } }, "Leaderboard"), board),
+			h("div", {},
+				h("h4", { class: "eyebrow" }, "Test cases (YAML)"), yaml,
+				h("div", { class: "row", style: { marginTop: "8px" } },
+					h("button", { class: "btn", onclick: async () => { try { await api.put(`/crivo/${enc(agent)}`, { yaml: yaml.value }); toast("Saved"); } catch (e) { toast(e.message, true); } } }, icon("save"), "Save cases"),
+					h("span", { class: "small muted" }, "expect: tools, notTools (\"*\" = none), args (regex), answer (regex)")))));
+
+	function renderBoard(rows) {
+		board.innerHTML = "";
+		if (!rows.length) { board.append(h("div", { class: "empty" }, "No results yet.")); return; }
+		board.append(h("div", { class: "card" }, h("table", { class: "tbl" },
+			h("thead", {}, h("tr", {}, ["Model", "Score", "Passed", "Avg", "First word", "Repairs"].map((c) => h("th", {}, c)))),
+			h("tbody", {}, rows.map((r, i) => h("tr", { class: "click", onclick: () => cases(r.model) },
+				h("td", {}, i === 0 ? h("span", { style: { color: "var(--ember)" } }, icon("fire")) : null, " ", h("b", { class: "mono" }, r.model)),
+				h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, h("b", { class: "num" }, r.score), h("div", { class: "bar" + (i === 0 ? " hot" : ""), style: { width: "80px" } }, h("i", { style: { width: r.score + "%" } })))),
+				h("td", { class: "num" }, `${r.passed}/${r.cases}`), h("td", { class: "num" }, fmtMs(r.avgMs)), h("td", { class: "num" }, fmtMs(r.ttftMs)), h("td", { class: "num" }, r.repairs)))))));
+	}
+
+	async function cases(model) {
+		const rows = await api.get(`/crivo/${enc(agent)}/${enc(model)}`);
+		modal(h("div", {}, h("h2", {}, model),
+			h("table", { class: "tbl" }, h("thead", {}, h("tr", {}, ["Case", "Score", "Took", "Notes"].map((c) => h("th", {}, c)))),
+				h("tbody", {}, rows.map((c) => h("tr", { class: "click", onclick: () => showRun(c.runId) },
+					h("td", {}, (c.passed ? "✓ " : "✗ ") + c.case), h("td", { class: "num" }, c.score), h("td", { class: "num" }, fmtMs(c.durationMs)), h("td", { class: "small" }, c.notes || "")))))));
+	}
+
+	async function run() {
+		if (controller) { controller.abort(); return; }
+		if (!chosen.size) { toast("Pick at least one model", true); return; }
+		live.innerHTML = "";
+		controller = new AbortController();
+		runBtn.replaceChildren(icon("stop"), "Stop");
+		const line = (t, txt, cls = "") => { live.append(h("div", { class: "ev " + cls }, h("span", { class: "t" }, fmtMs(t)), h("span"), h("div", { class: "w" }, txt))); live.scrollTop = live.scrollHeight; };
+		try {
+			await stream(`/crivo/${enc(agent)}/run`, { models: [...chosen] }, (e) => {
+				const d = e.data || {};
+				if (e.type === "crivo.model") line(e.t, [h("b", {}, d.model), ` loaded in ${fmtMs(d.loadMs)}, ${d.cases} cases`]);
+				if (e.type === "crivo.case") line(e.t, [`${d.passed ? "✓" : "✗"} ${d.case} `, h("small", {}, `${d.score} pts · ${fmtMs(d.durationMs)}${d.notes?.length ? " · " + d.notes.join("; ") : ""}`)], d.passed ? "" : "repair");
+				if (e.type === "crivo.result") line(e.t, [h("b", {}, `${d.model}: ${d.score}`), ` · ${d.passed}/${d.cases} passed · ${d.tokensPerSecond} tok/s`]);
+				if (e.type === "crivo.done" && d.error) line(e.t, d.error, "fail");
+			}, controller.signal);
+		}
+		catch (e) { if (e.name !== "AbortError") toast(e.message, true); }
+		finally {
+			controller = null;
+			runBtn.replaceChildren(icon("crivo"), "Run the Crivo");
+			renderBoard((await api.get(`/crivo/${enc(agent)}`)).leaderboard);
+		}
+	}
+
+	renderBoard(data.leaderboard || []);
+	return { el, cleanup: () => controller?.abort() };
+}
+
+// ---------------------------------------------------------------- models
+export async function modelsView() {
+	await refresh();
+	const o = store.overview;
+	const usedBy = (m) => o.agents.filter((a) => Object.values(a.models || {}).includes(m)).map((a) => a.name);
+	return h("div", { class: "page" },
+		head("Models", h("span", { class: "muted small" }, o.ollama.url)),
+		h("p", { class: "lesson" }, "On a server without a GPU, size decides speed: 3B answers in a blink but trips on tools, 7–8B is the sweet spot for an agent, 14B reasons better at a third of the speed. Mix them: a small router, a 7B brain, a big model only for hard questions."),
+		!o.ollama.reachable ? h("div", { class: "empty" }, `Ollama is not answering at ${o.ollama.url}.`)
+			: h("div", { class: "card" }, h("table", { class: "tbl" },
+				h("thead", {}, h("tr", {}, ["Model", "Size", "Params", "Quant", "Can", "In memory", "Used by"].map((c) => h("th", {}, c)))),
+				h("tbody", {}, o.models.map((m) => h("tr", {},
+					h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, swatch(m.capabilities.includes("vision") ? "vision" : m.capabilities.includes("embedding") ? "knowledge" : "model", 22), h("b", { class: "mono" }, m.name))),
+					h("td", { class: "num" }, fmtBytes(m.size)), h("td", { class: "num" }, m.parameters || "–"), h("td", { class: "mono small" }, m.quantization || ""),
+					h("td", {}, h("div", { class: "chips" }, m.capabilities.filter((c) => c !== "completion").map((c) => h("span", { class: "badge " + c }, c)))),
+					h("td", {}, m.loaded ? h("span", { class: "badge loaded" }, "loaded") : ""),
+					h("td", { class: "small" }, usedBy(m.name).join(", ")))))))
+		, h("p", { class: "small muted", style: { marginTop: "12px" } }, "Install more with ", h("span", { class: "mono" }, "ollama pull <model>"), ". Models that can use tools are the ones that can be an agent's brain."));
+}
+
+// ---------------------------------------------------------------- data
+export async function dataView() {
+	await refresh();
+	let agent = "";
+	const out = h("div", { class: "small muted" });
+	const item = (kind, title, sub) => h("div", { class: "list-item" }, swatch({ runs: "agent", memories: "memory", knowledge: "knowledge", crivo: "tools" }[kind]),
+		h("div", { class: "grow" }, h("b", {}, title), h("div", { class: "small muted" }, sub)),
+		h("button", { class: "btn danger", onclick: async () => {
+			const scope = kind === "knowledge" ? "all knowledge bases" : agent ? `for ${agent}` : "for every agent";
+			if (!confirm(`Delete ${title.toLowerCase()} ${scope}? This cannot be undone.`)) return;
+			const r = await api.del(`/data/${kind}${agent && kind !== "knowledge" ? "?agent=" + enc(agent) : ""}`);
+			out.textContent = `Removed ${r.removed} rows.`;
+			toast(`Removed ${r.removed}`);
+		} }, icon("trash"), "Clear"));
+	return h("div", { class: "page" },
+		head("Data", agentSelect(agent, (v) => { agent = v; }, { all: true })),
+		h("p", { class: "lesson" }, "Everything Forja keeps lives in one SQLite file (data/forja.db) next to your app. Agents and flows are YAML files you can commit. Clear what you do not need."),
+		h("div", { class: "card" },
+			item("runs", "Run history", "Every run with its full trace: feeds Metrics."),
+			item("memories", "Long-term memories", "Facts agents saved with remember."),
+			item("knowledge", "Knowledge", "Documents and their chunks."),
+			item("crivo", "Crivo results", "Scores of past test runs.")),
+		out);
+}

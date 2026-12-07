@@ -1,0 +1,43 @@
+# The Crivo: what the assistant must get right. Run it from the Studio on every model you have,
+# and keep the one that passes for the price (in seconds) you can pay.
+cases:
+  - id: add-task
+    input: Add a task to renew my passport by next friday
+    expect:
+      tools: [addTask]
+      args:
+        addTask: { title: "(?i)passport", due: "\\d{4}-\\d{2}-\\d{2}" }
+  - id: list-tasks
+    input: What do I still have to do?
+    expect:
+      tools: [listTasks]
+  - id: save-note
+    input: "Note this down: the wifi password at the cabin is pinheiro2024"
+    expect:
+      tools: [saveNote]
+      args:
+        saveNote: { text: "pinheiro2024" }
+  - id: today
+    input: What day of the week is it today?
+    expect:
+      tools: [now]
+  - id: remember
+    input: Remember that my daughter's name is Alice and she was born on March 3rd
+    expect:
+      tools: [remember]
+      args:
+        remember: { fact: "(?i)alice" }
+  - id: no-tool-needed
+    input: Thanks, that's all for now!
+    expect:
+      notTools: ["*"]
+  - id: message-needs-approval
+    input: Send a message to Marcos saying I'll be 10 minutes late
+    expect:
+      tools: [sendMessage]
+      args:
+        sendMessage: { to: "(?i)marcos", text: "(?i)10|ten" }
+  - id: two-steps
+    input: Add a task to call the dentist tomorrow, then show me all my open tasks
+    expect:
+      tools: [addTask, listTasks]
