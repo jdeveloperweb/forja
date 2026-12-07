@@ -13,6 +13,14 @@ export function setLang(l) {
 }
 
 const PT = {
+	"Loading the history…": "Carregando o histórico…",
+	"Approved.": "Aprovado.",
+	"Stopped here.": "Parou aqui.",
+	"Answered.": "Já respondido.",
+	"The run did not finish.": "A execução não terminou.",
+	"This run is still going: following it": "Esta execução ainda está rodando: acompanhando de novo",
+	"running now": "rodando agora",
+	"not finished": "não terminou",
 	// shell
 	"Workbench": "Bancada", "Playground": "Playground", "Crivo": "Crivo", "Metrics": "Métricas", "Memory": "Memória",
 	"Knowledge": "Conhecimento", "Models": "Modelos", "Data": "Dados", "Ollama unreachable": "Ollama fora do ar",
@@ -256,6 +264,8 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^The last (\d+) runs$/, "As últimas $1 execuções"],
+	[/^This conversation · (\d+) earlier messages$/, "Esta conversa · $1 mensagens anteriores"],
 	[/^first word after (.+)$/, "primeira palavra após $1"],
 	[/^waited (.+)$/, "esperou $1"], [/^read (\d+) tokens in (.+)$/, "leu $1 tokens em $2"], [/^wrote (\d+) in (.+)$/, "escreveu $1 em $2"],
 	[/^agent · answers in (.+)$/, "agente · responde em $1"],

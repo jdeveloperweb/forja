@@ -20,14 +20,14 @@ export const api = {
 	del: (p) => call("DELETE", p),
 };
 
-/** POSTs and calls onEvent({type, t, data}) for each event, until the stream ends. */
+/**
+ * Calls onEvent({type, t, data}) for each event, until the stream ends. With a body it
+ * POSTs; with none (null) it GETs, as when following a run that is already going.
+ */
 export async function stream(path, body, onEvent, signal) {
-	const res = await fetch(`${BASE}${path}`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-		body: JSON.stringify(body),
-		signal,
-	});
+	const res = await fetch(`${BASE}${path}`, body == null
+		? { headers: { Accept: "text/event-stream" }, signal }
+		: { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify(body), signal });
 	if (!res.ok || !res.body) throw new Error(`${res.status} ${res.statusText}`);
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder();

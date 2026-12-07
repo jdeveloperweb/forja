@@ -237,8 +237,31 @@ public class StudioApi {
 
 	@GetMapping("/runs")
 	public List<RunStore.RunRecord> runs(@RequestParam(required = false) String agent,
-			@RequestParam(required = false) String source, @RequestParam(defaultValue = "50") int limit) {
-		return this.runs.list(agent, source, Math.min(limit, 500));
+			@RequestParam(required = false) String source, @RequestParam(required = false) String session,
+			@RequestParam(defaultValue = "50") int limit) {
+		return this.runs.list(agent, source, session, Math.min(limit, 500));
+	}
+
+	/** The runs going on right now: a viewer that left can follow them again. */
+	@GetMapping("/runs/live")
+	public List<Map<String, Object>> liveRuns() {
+		return this.runner.live();
+	}
+
+	/**
+	 * Every event of a run still going, from its start, then the rest as they happen. A run
+	 * that already ended sends {@code run.gone}: read it from {@code /runs/{id}}.
+	 */
+	@GetMapping("/runs/{id}/follow")
+	public SseEmitter follow(@PathVariable String id) throws IOException {
+		SseEmitter emitter = new SseEmitter(0L);
+		if (!this.runner.follow(id, sse(emitter, "run.completed", "run.failed"))) {
+			emitter.send(SseEmitter.event()
+				.name("run.gone")
+				.data(new ForjaEvent("run.gone", 0, Map.of("runId", id))));
+			emitter.complete();
+		}
+		return emitter;
 	}
 
 	@GetMapping("/runs/{id}")

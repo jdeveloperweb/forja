@@ -134,6 +134,9 @@ public class AgentRunner {
 
 	private final Map<String, AgentRun<String>> active = new ConcurrentHashMap<>();
 
+	/** Runs still going, with every event so far, so a viewer that left can come back. */
+	private final Map<String, Live> live = new ConcurrentHashMap<>();
+
 	public AgentRunner(AgentSpecStore specs, FlowStore flows, OllamaModels models, ToolCatalog catalog,
 			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
 			Confirmations confirmations, Approvals approvals, SessionService sessions, ZoneId zone) {
@@ -164,6 +167,27 @@ public class AgentRunner {
 	/** Runs on the calling thread and returns once the run ended. */
 	public Result run(Request request, Consumer<ForjaEvent> sink, Duration timeout) {
 		return new Execution(request, sink).execute(timeout);
+	}
+
+	/** The runs going on right now, oldest first. */
+	public List<Map<String, Object>> live() {
+		return this.live.values()
+			.stream()
+			.sorted(java.util.Comparator.comparingLong(Live::startedAt))
+			.map(l -> Map.<String, Object>of("runId", l.id(), "target", l.request().target(), "kind",
+					l.request().flow() != null ? "flow" : "agent", "session",
+					l.request().session() == null ? "" : l.request().session(), "input", l.request().text(),
+					"startedAt", l.startedAt(), "source", String.valueOf(l.request().source())))
+			.toList();
+	}
+
+	/**
+	 * Replays every event of a run still going to {@code sink}, then streams the rest as they
+	 * happen. False when the run is not going on any more: read it from the run store.
+	 */
+	public boolean follow(String runId, Consumer<ForjaEvent> sink) {
+		Live run = this.live.get(runId);
+		return run != null && run.subscribe(sink);
 	}
 
 	public boolean cancel(String runId) {
@@ -258,6 +282,49 @@ public class AgentRunner {
 
 	}
 
+	/** A run in progress: its events so far and who is watching. */
+	private record Live(String id, Request request, long startedAt, List<ForjaEvent> events,
+			List<Consumer<ForjaEvent>> viewers, boolean[] ended) {
+
+		Live(String id, Request request, long startedAt) {
+			this(id, request, startedAt, new ArrayList<>(), new ArrayList<>(), new boolean[1]);
+		}
+
+		synchronized boolean subscribe(Consumer<ForjaEvent> viewer) {
+			if (this.ended[0]) {
+				return false;
+			}
+			for (ForjaEvent e : this.events) {
+				try {
+					viewer.accept(e);
+				}
+				catch (RuntimeException ex) {
+					return true; // left already
+				}
+			}
+			this.viewers.add(viewer);
+			return true;
+		}
+
+		synchronized void publish(ForjaEvent event, boolean last) {
+			this.events.add(event);
+			this.viewers.removeIf(v -> {
+				try {
+					v.accept(event);
+					return false;
+				}
+				catch (RuntimeException ex) {
+					return true; // the viewer left: the run goes on and is still recorded
+				}
+			});
+			if (last) {
+				this.ended[0] = true;
+				this.viewers.clear();
+			}
+		}
+
+	}
+
 	private final class Execution {
 
 		private final Request request;
@@ -307,10 +374,15 @@ public class AgentRunner {
 
 		private int repairs;
 
+		private final Live live;
+
 		Execution(Request request, Consumer<ForjaEvent> sink) {
 			this.request = request;
 			this.sink = sink == null ? e -> {
 			} : sink;
+			this.live = new Live(this.runId, request, this.t0);
+			this.live.subscribe(this.sink);
+			AgentRunner.this.live.put(this.runId, this.live);
 		}
 
 		Result execute(Duration timeout) {
@@ -421,6 +493,7 @@ public class AgentRunner {
 			catch (RuntimeException ex) {
 				// the answer matters more than its bookkeeping
 			}
+			AgentRunner.this.live.remove(this.runId);
 			List<ForjaEvent> all;
 			synchronized (this.trace) {
 				all = List.copyOf(this.trace);
@@ -852,12 +925,7 @@ public class AgentRunner {
 			withAgent.put("path", path);
 			ForjaEvent event = new ForjaEvent(type, System.currentTimeMillis() - this.t0, withAgent);
 			this.trace.add(event);
-			try {
-				this.sink.accept(event);
-			}
-			catch (RuntimeException ex) {
-				// the viewer left: the run goes on and is still recorded
-			}
+			this.live.publish(event, type.equals("run.completed") || type.equals("run.failed"));
 		}
 
 	}

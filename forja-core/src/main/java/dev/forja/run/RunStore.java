@@ -35,6 +35,11 @@ public class RunStore {
 	}
 
 	public List<RunRecord> list(String agent, String source, int limit) {
+		return list(agent, source, null, limit);
+	}
+
+	/** The latest runs, newest first; each filter is skipped when blank. */
+	public List<RunRecord> list(String agent, String source, String session, int limit) {
 		StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM forja_runs WHERE 1 = 1");
 		List<Object> params = new ArrayList<>();
 		if (agent != null && !agent.isBlank()) {
@@ -44,6 +49,10 @@ public class RunStore {
 		if (source != null && !source.isBlank()) {
 			sql.append(" AND source = ?");
 			params.add(source);
+		}
+		if (session != null && !session.isBlank()) {
+			sql.append(" AND session = ?");
+			params.add(session);
 		}
 		sql.append(" ORDER BY started_at DESC LIMIT ?");
 		params.add(limit);

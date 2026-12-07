@@ -13,7 +13,7 @@ const newSession = () => "s-" + Math.random().toString(36).slice(2, 10);
 export async function playView(kind, name) {
 	await refresh();
 	const o = store.overview;
-	if (!kind || !name || (kind !== "agent" && kind !== "flow")) return picker(o);
+	if (!kind || !name || (kind !== "agent" && kind !== "flow")) return picker(o, await api.get("/runs/live").catch(() => []));
 
 	const isFlow = kind === "flow";
 	let spec;
@@ -21,9 +21,14 @@ export async function playView(kind, name) {
 	catch (e) { return h("div", { class: "page" }, h("div", { class: "empty" }, e.message)); }
 	if (!isFlow) spec = { ...spec, memory: spec.memory || { turns: 8, longTerm: true, recall: 3 }, tools: spec.tools || [], confirm: spec.confirm || [], mcp: spec.mcp || [], knowledge: spec.knowledge || [], team: spec.team || [] };
 
-	let session = newSession();
+	// an agent keeps its conversation across visits; "New conversation" starts another one
+	const sessionKey = `forja.session.${spec.name}`;
+	let session = isFlow ? null : localStorage.getItem(sessionKey) || newSession();
+	if (!isFlow) localStorage.setItem(sessionKey, session);
 	let images = [];
 	let running = null; // { controller, runId }
+	let pending = new Set(); // confirmations still waiting for an answer
+	let gone = false; // the view was left: stop drawing
 	const timers = [];
 
 	// ---------- the bench ----------
@@ -67,11 +72,11 @@ export async function playView(kind, name) {
 	const suggestions = isFlow ? ["Why do birds migrate?", "The history of the espresso machine"]
 		: (spec.tools || []).includes("tasks") ? ["Add a task: renew my passport next friday", "What do I have to do?", "Remember that I prefer short answers"]
 			: ["What can you do?", "Explain in two lines what you are for"];
-	const msgs = h("div", { class: "msgs" },
-		h("div", { class: "welcome" },
-			h("h3", {}, isFlow ? tr(`${spec.steps.length} steps, in order`) : tr(`Talk to ${spec.name}`)),
-			h("div", {}, isFlow ? "Send a topic. Each step lights up on the right as it works, with its time and what it hands on." : "Every move it makes lights up on the right: what it recalls, which model thinks, which tool it uses."),
-			h("div", { class: "chips" }, suggestions.map((t) => h("button", { class: "chip", onclick: () => { input.value = tr(t); send(); } }, t)))));
+	const welcome = () => h("div", { class: "welcome" },
+		h("h3", {}, isFlow ? tr(`${spec.steps.length} steps, in order`) : tr(`Talk to ${spec.name}`)),
+		h("div", {}, isFlow ? "Send a topic. Each step lights up on the right as it works, with its time and what it hands on." : "Every move it makes lights up on the right: what it recalls, which model thinks, which tool it uses."),
+		h("div", { class: "chips" }, suggestions.map((t) => h("button", { class: "chip", onclick: () => { input.value = tr(t); send(); } }, t))));
+	const msgs = h("div", { class: "msgs" }, h("div", { class: "empty small" }, "Loading the history…"));
 	const input = h("textarea", { class: "input", rows: 1, placeholder: isFlow ? "What should the flow work on?" : tr(`Message ${spec.name}…`) });
 	const thumbs = h("div", { class: "thumbs" });
 	const sendBtn = h("button", { class: "btn primary", title: "Send (Enter)" }, icon("send"));
@@ -85,7 +90,8 @@ export async function playView(kind, name) {
 			if (running) return;
 			await api.del(`/agents/${encodeURIComponent(spec.name)}/sessions/${session}`).catch(() => null);
 			session = newSession();
-			msgs.innerHTML = "";
+			localStorage.setItem(sessionKey, session);
+			msgs.replaceChildren(welcome());
 			canvas.clearHeat();
 			loopReset();
 			toast("New conversation");
@@ -118,60 +124,54 @@ export async function playView(kind, name) {
 		running.controller.abort();
 	}
 
-	// ---------- one run ----------
-	async function send() {
-		const text = input.value.trim();
-		if (!text || running) return;
-		msgs.querySelector(".welcome")?.remove();
-		msgs.append(h("div", { class: "msg you" }, text, images.map((src) => h("img", { src }))));
-		const sentImages = images;
-		images = [];
-		renderThumbs();
-		input.value = "";
-		input.style.height = "auto";
+	// ---------- one run, live or read back ----------
 
+	/**
+	 * Draws one run in the chat and on the bench. The same events drive it whether they arrive
+	 * live, are replayed when coming back to a run still going, or are read from the history.
+	 */
+	function present(text, sentImages, live) {
+		msgs.querySelector(".welcome")?.remove();
+		msgs.append(h("div", { class: "msg you" }, text, (sentImages || []).map((src) => h("img", { src }))));
 		const answer = h("div", { class: "answer thinking" }, "thinking…");
 		const traceBox = h("div", { class: "trace" });
-		const summary = h("summary", {}, h("span", { class: "live" }), h("span", {}, "x-ray of this answer"));
+		const summary = h("summary", {}, live ? h("span", { class: "live" }) : null, h("span", {}, "x-ray of this answer"));
 		const details = h("details", { class: "xray" }, summary, traceBox);
 		const asks = h("div");
-		const bot = h("div", { class: "msg bot" }, details, asks, answer);
+		const bot = h("div", { class: "msg bot" + (live ? "" : " past") }, details, asks, answer);
 		msgs.append(bot);
 		scroll();
 
 		canvas?.clearHeat();
 		track?.reset();
 		loopReset();
-		const controller = new AbortController();
-		running = { controller, runId: null };
-		sendBtn.replaceChildren(icon("stop"));
-		sendBtn.classList.add("hot");
-		const t0 = performance.now();
-		const tick = setInterval(() => { liveEl.textContent = tr("● ") + fmtMs(performance.now() - t0); }, 200);
-		timers.push(tick);
 
 		let draft = "";
 		let modelBlock = "model:chat";
 		const toolBlock = new Map();
 		let lastStep = null;
 		let finished = false;
+		let base = Infinity; // when the run started, on this machine's clock
+		const status = (s) => { if (live) statusEl.textContent = s; };
 
 		const heatBlock = (block, state) => {
-			if (!block) return;
+			if (!block || !canvas) return;
 			const id = { memory: "memory:long", vision: "model:vision" }[block]
 				|| (block === "knowledge" ? "knowledge:" + (spec.knowledge?.[0] || "") : block);
-			if (!canvas) return;
 			canvas.heat(id, state);
 			canvas.wireHeat(id, "core", state === "hot" ? "hot" : state === "done" ? "done" : null);
 		};
 
 		const on = (e) => {
+			if (gone) return;
 			const d = e.data || {};
+			const t = e.t || 0;
+			if (live) base = Math.min(base, Date.now() - t);
 			const line = traceLine(e, spec.name);
-			if (line) { traceBox.append(line); scroll(); }
+			if (line) { traceBox.append(line); if (live) scroll(); }
 			const sub = !isFlow && d.agent && d.agent !== spec.name; // a teammate is working
 			switch (e.type) {
-				case "run.started": running.runId = d.runId; statusEl.textContent = tr("running"); break;
+				case "run.started": if (live && running) running.runId = d.runId; status(tr("running")); break;
 				case "route": {
 					const role = Object.entries(spec.models || {}).find(([, m]) => m === d.model)?.[0];
 					if (role) modelBlock = "model:" + role;
@@ -182,7 +182,7 @@ export async function playView(kind, name) {
 				case "memory.recalled": heatBlock("memory", "done"); loopAt("recall"); break;
 				case "model.started":
 					draft = "";
-					statusEl.textContent = d.warm === false ? tr(`loading ${d.model} into memory…`) : tr(`${d.model || "model"} thinking`);
+					status(d.warm === false ? tr(`loading ${d.model} into memory…`) : tr(`${d.model || "model"} thinking`));
 					if (isFlow) { if (lastStep) track.model(lastStep, d.model, d.warm !== false); break; }
 					if (sub) { heatBlock("team:" + d.agent, "hot"); break; }
 					canvas.heat("core", "hot");
@@ -196,10 +196,10 @@ export async function playView(kind, name) {
 				case "text":
 					draft += d.delta || "";
 					if (isFlow) { if (lastStep) track.text(lastStep, d.delta || ""); break; }
-					if (!sub) { answer.textContent = draft; answer.classList.remove("thinking"); loopAt("answer"); scroll(); }
+					if (!sub) { answer.textContent = draft; answer.classList.remove("thinking"); loopAt("answer"); if (live) scroll(); }
 					break;
 				case "tool.started":
-					statusEl.textContent = tr(`using ${d.name}`);
+					status(tr(`using ${d.name}`));
 					toolBlock.set(d.name, d.block);
 					if (isFlow) { if (lastStep) track.tool(lastStep, d.name); }
 					else { heatBlock(d.block, "hot"); loopAt("act"); }
@@ -207,17 +207,20 @@ export async function playView(kind, name) {
 				case "tool.completed": if (!isFlow) heatBlock(d.block, "done"); break;
 				case "tool.failed": if (!isFlow) heatBlock(toolBlock.get(d.name), "failed"); break;
 				case "step.started": {
-					track.start(d.step, d.model);
+					track.start(d.step, d.model, t);
 					lastStep = d.step;
-					statusEl.textContent = tr(`step ${d.step}`);
+					status(tr(`step ${d.step}`));
 					answer.textContent = tr(`${d.agent} is working on ${d.step}…`);
 					answer.classList.add("thinking");
 					break;
 				}
-				case "step.completed": track.done(d.step, d.output); break;
-				case "confirm.required": asks.append(confirmCard(d)); scroll(); break;
-				case "approve.required": lastStep = d.step; track.wait(d.step); answer.textContent = tr("Waiting for your approval…"); asks.append(approveCard(d)); scroll(); break;
-				case "approve.answered": track.answered(lastStep, d.approved); break;
+				case "step.completed": track.done(d.step, d.output, t); break;
+				case "confirm.required": asks.append(confirmCard(d, live || pending.has(d.id))); if (live) scroll(); break;
+				case "approve.required": lastStep = d.step; track.wait(d.step, t); answer.textContent = tr("Waiting for your approval…"); asks.append(approveCard(d)); if (live) scroll(); break;
+				case "approve.answered":
+					track.answered(lastStep, d.approved, t);
+					asks.querySelectorAll(".ask.approve").forEach((c) => closeCard(c, d.approved ? "Approved." : "Stopped here."));
+					break;
 				case "run.completed":
 				case "run.failed":
 					finished = true;
@@ -232,31 +235,121 @@ export async function playView(kind, name) {
 			}
 		};
 
-		try {
-			await stream("/run", isFlow ? { flow: spec.name, text } : { agent: spec.name, session, text, images: sentImages }, on, controller.signal);
-			if (!finished) throw new Error("The stream ended before the run finished.");
-		}
-		catch (err) {
-			if (!finished) {
+		return {
+			on,
+			finished: () => finished,
+			now: () => (base === Infinity ? 0 : Date.now() - base),
+			/** The run ended without its last event (stopped, or the stream broke). */
+			fail(message) {
+				if (finished) return;
 				answer.classList.remove("thinking");
 				answer.classList.add("failed");
-				answer.textContent = err.name === "AbortError" ? tr("Stopped.") : err.message;
-			}
+				answer.textContent = message;
+				track?.settle();
+			},
+			close() {
+				summary.querySelector(".live")?.remove();
+				if (!live) asks.querySelectorAll(".ask.approve").forEach((c) => closeCard(c));
+			},
+			remove() { bot.previousElementSibling?.remove(); bot.remove(); },
+		};
+	}
+
+	/** Shows a run as it happens, until it ends or the view is left (the run goes on). */
+	async function watch(view, path, body) {
+		const controller = new AbortController();
+		running = { controller, runId: null };
+		sendBtn.replaceChildren(icon("stop"));
+		sendBtn.classList.add("hot");
+		const tick = setInterval(() => { liveEl.textContent = tr("● ") + fmtMs(view.now()); }, 200);
+		timers.push(tick);
+		track?.clock(view.now);
+		let ended = false; // the run was already over when we asked to follow it
+		const on = (e) => { if (e.type === "run.gone") ended = true; else view.on(e); };
+		try {
+			await stream(path, body, on, controller.signal);
+			if (!view.finished() && !ended) throw new Error(tr("The stream ended before the run finished."));
+		}
+		catch (err) {
+			if (!gone) view.fail(err.name === "AbortError" ? tr("Stopped.") : err.message);
 		}
 		finally {
 			clearInterval(tick);
-			summary.querySelector(".live")?.remove();
+			view.close();
 			track?.stop();
-			liveEl.textContent = tr("");
-			statusEl.textContent = tr("idle");
-			running = null;
-			sendBtn.replaceChildren(icon("send"));
-			sendBtn.classList.remove("hot");
-			input.focus();
+			if (!gone) {
+				liveEl.textContent = tr("");
+				statusEl.textContent = tr("idle");
+				running = null;
+				sendBtn.replaceChildren(icon("send"));
+				sendBtn.classList.remove("hot");
+				input.focus();
+			}
+		}
+		return ended;
+	}
+
+	async function send() {
+		const text = input.value.trim();
+		if (!text || running) return;
+		const sentImages = images;
+		images = [];
+		renderThumbs();
+		input.value = "";
+		input.style.height = "auto";
+		const view = present(text, sentImages, true);
+		await watch(view, "/run", isFlow ? { flow: spec.name, text } : { agent: spec.name, session, text, images: sentImages });
+	}
+
+	/** Draws a finished run from the history, with its x-ray. */
+	function replay(record, trace) {
+		const view = present(record.input, [], false);
+		trace.forEach(view.on);
+		if (!view.finished()) view.fail(record.error || tr("The run did not finish."));
+		track?.settle();
+		view.close();
+	}
+
+	/** Coming back: the earlier runs of this agent or flow, then the one still going, if any. */
+	async function restore() {
+		const q = new URLSearchParams({ agent: spec.name, source: "studio", limit: isFlow ? "6" : "30" });
+		if (session) q.set("session", session);
+		const [live, past, waiting] = await Promise.all([
+			api.get("/runs/live").catch(() => []),
+			api.get(`/runs?${q}`).catch(() => []),
+			api.get("/confirmations").catch(() => []),
+		]);
+		if (gone) return;
+		pending = new Set(waiting.map((p) => p.id));
+		const going = live.find((r) => r.kind === kind && r.target === spec.name && r.source === "studio" && (isFlow || r.session === session));
+		const done = past.filter((r) => !going || r.id !== going.runId).reverse();
+		const traces = await Promise.all(done.map((r) => api.get(`/runs/${r.id}`).catch(() => null)));
+		if (gone) return;
+		msgs.replaceChildren();
+		if (done.length) msgs.append(h("div", { class: "history-mark" }, tr(isFlow ? `The last ${done.length} runs` : `This conversation · ${done.length} earlier messages`)));
+		done.forEach((r, i) => replay(r, traces[i]?.trace || []));
+		if (!done.length && !going) msgs.append(welcome());
+		scroll();
+		if (going) {
+			toast(tr("This run is still going: following it"));
+			const view = present(going.input, [], true);
+			const over = await watch(view, `/runs/${going.runId}/follow`, null);
+			if (over && !gone) { // it ended between the two calls: read it back instead
+				view.remove();
+				const r = await api.get(`/runs/${going.runId}`).catch(() => null);
+				if (r && !gone) replay(r.run, r.trace);
+			}
 		}
 	}
 
-	function confirmCard(d) {
+	function closeCard(card, note) {
+		if (card.classList.contains("closed")) return;
+		card.classList.add("closed");
+		card.querySelectorAll("button, input").forEach((b) => (b.disabled = true));
+		if (note) card.append(h("div", { class: "small muted" }, note));
+	}
+
+	function confirmCard(d, open) {
 		const card = h("div", { class: "ask" },
 			h("div", { class: "q" }, tr(`${d.agent || spec.name} wants to run ${d.tool}`)),
 			h("pre", {}, pretty(d.arguments)));
@@ -271,12 +364,13 @@ export async function playView(kind, name) {
 		card.append(h("div", { class: "row" },
 			h("button", { class: "btn primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
 			h("button", { class: "btn", onclick: () => answer(false) }, "Decline")));
+		if (!open) closeCard(card, "Answered.");
 		return card;
 	}
 
 	function approveCard(d) {
 		const comment = h("input", { class: "input", placeholder: "A note for the next step (optional)" });
-		const card = h("div", { class: "ask" },
+		const card = h("div", { class: "ask approve" },
 			h("div", { class: "q" }, d.question || "Continue?"),
 			d.content ? h("pre", {}, d.content) : null,
 			comment);
@@ -292,18 +386,21 @@ export async function playView(kind, name) {
 	}
 
 	const el = h("div", { class: "play" }, chat, stage);
-	setTimeout(() => { drawBench(); input.focus(); }, 0);
-	return { el, cleanup: () => { timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
+	setTimeout(() => { drawBench(); input.focus(); restore(); }, 0);
+	// leaving only stops watching: the run goes on in the server, and coming back follows it again
+	return { el, cleanup: () => { gone = true; timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
 }
 
 function pretty(args) {
 	try { return JSON.stringify(JSON.parse(args), null, 2); } catch { return String(args ?? ""); }
 }
 
-function picker(o) {
+function picker(o, live) {
 	const chip = (text, color) => h("span", { class: "chip", style: { color } }, h("i"), text);
+	const going = (kind, name) => live.filter((r) => r.kind === kind && r.target === name && r.source === "studio").length;
 	const tile = (kind, name, sub, chips, go) => h("a", { class: "card tile", href: `#/play/${kind}/${encodeURIComponent(name)}` },
-		h("div", { class: "row" }, swatch(kind === "flow" ? "flow" : "agent"), h("h3", {}, name)),
+		h("div", { class: "row" }, swatch(kind === "flow" ? "flow" : "agent"), h("h3", {}, name),
+			going(kind, name) ? h("span", { class: "running-now" }, h("i"), "running now") : null),
 		h("p", {}, sub || ""), h("div", { class: "chips" }, chips),
 		h("div", { class: "go" }, h("span", {}, go), icon("play")));
 	return h("div", { class: "page" },
