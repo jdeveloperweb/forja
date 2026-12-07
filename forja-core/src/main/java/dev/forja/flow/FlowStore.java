@@ -28,6 +28,7 @@ public class FlowStore {
 		.disable(YAMLWriteFeature.WRITE_DOC_START_MARKER)
 		.enable(YAMLWriteFeature.MINIMIZE_QUOTES)
 		.enable(YAMLWriteFeature.LITERAL_BLOCK_STYLE)
+		.enable(YAMLWriteFeature.INDENT_ARRAYS_WITH_INDICATOR)
 		.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
 		.build();
 

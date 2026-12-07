@@ -2,26 +2,30 @@
 import { t as tr } from "../i18n.js";
 import { api } from "../api.js";
 import { h, icon, swatch, toast, debounce } from "../ui.js";
-import { createCanvas } from "../canvas.js";
+import { createCanvas, draggable } from "../canvas.js";
 import { store, refresh } from "../app.js";
 
+export const STEP_W = 250;
+
+/** A flow is one line of steps: they sit in order, left to right, wrapping into rows. */
 export function flowNodes(flow, agents, opts = {}) {
+	const cols = Math.max(1, opts.cols || 99);
 	const nodes = flow.steps.map((s, i) => {
 		const kind = s.type === "approve" ? "approve" : s.type === "parallel" ? "parallel" : "agent";
 		const a = agents.find((x) => x.name === s.agent);
 		const body = kind === "approve" ? h("div", {}, s.question || "Continue?")
 			: kind === "parallel" ? h("div", { class: "chips" }, (s.agents || []).map((n) => h("span", { class: "chip" }, n)))
-				: h("div", { class: "chips" }, a ? h("span", { class: "chip", style: { color: "var(--c-model)" } }, a.models.chat) : h("span", { class: "chip", style: { color: "var(--bad)" } }, "missing agent"),
-					...(a?.tools || []).slice(0, 3).map((t) => h("span", { class: "chip" }, t)),
-					...(a?.team || []).map((t) => h("span", { class: "chip", style: { color: "var(--c-team)" } }, t)));
+				: h("div", { class: "chips" }, a ? h("span", { class: "chip", style: { "--k": "var(--c-model)" } }, h("i"), a.models.chat) : h("span", { class: "chip", style: { color: "var(--bad)" } }, "missing agent"),
+					...(a?.tools || []).slice(0, 2).map((t) => h("span", { class: "chip", style: { "--k": "var(--c-tools)" } }, h("i"), t)),
+					...(a?.team || []).map((t) => h("span", { class: "chip", style: { "--k": "var(--c-team)" } }, h("i"), t)));
 		return {
-			id: s.id, kind, movable: opts.editable, ports: { in: i > 0, out: opts.editable || i < flow.steps.length - 1 },
-			label: kind === "approve" ? "you approve" : kind === "parallel" ? "side by side" : tr(`step ${i + 1} · ${s.agent}`),
-			title: kind === "agent" ? s.id : s.id, x: s.x ?? 60 + i * 250, y: s.y ?? 150, body,
+			id: s.id, kind, order: i + 1, ports: { in: i > 0, out: opts.editable || i < flow.steps.length - 1 },
+			label: kind === "approve" ? "you approve" : kind === "parallel" ? "side by side" : s.agent,
+			title: s.id, x: 40 + (i % cols) * STEP_W, y: 50 + Math.floor(i / cols) * 180, body,
 		};
 	});
 	const wires = [];
-	for (let i = 1; i < flow.steps.length; i++) wires.push({ from: flow.steps[i - 1].id, to: flow.steps[i].id, flow: true });
+	for (let i = 1; i < flow.steps.length; i++) wires.push({ from: flow.steps[i - 1].id, to: flow.steps[i].id, flow: i % cols !== 0, wrap: i % cols === 0 });
 	return { nodes, wires };
 }
 
@@ -40,18 +44,17 @@ export async function flowView(name) {
 	const inspector = h("aside", { class: "inspector" });
 	const canvas = createCanvas({
 		editable: true,
-		hint: "Drag agents here, then pull a wire from one step's right dot to the next",
-		onDrop: (p, x, y) => add(p, x, y),
+		hint: "Drag agents here, in the order they should work",
+		onDrop: (p, x) => add(p, Math.max(0, Math.round((x - 40) / STEP_W))),
 		onSelect: (id) => { selected = id; tab = "settings"; renderInspector(); },
-		onMove: (id, x, y) => { const s = flow.steps.find((st) => st.id === id); s.x = x; s.y = y; dirty = true; renderTop(); },
 		onConnect: (from, to) => connect(from, to),
 		onRemove: (id) => { flow.steps = flow.steps.filter((s) => s.id !== id); if (selected === id) selected = null; changed(); },
 	});
 
 	const el = h("div", { class: "builder" },
 		h("div", { class: "builder-top" },
-			h("a", { class: "btn ghost", href: "#/" }, "←"), swatch("flow"), titleEl, dirtyEl,
-			h("span", { class: "muted small" }, "Steps run left to right along the wires. {{input}} is what you send, {{previous}} the last answer."),
+			h("a", { class: "btn ghost", href: "#/" }, "←"), swatch("flow"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Flow"), titleEl), dirtyEl,
+			h("span", { class: "muted small" }, "Steps run in order. Pull a wire from a step's dot to another to move it right after."),
 			h("div", { style: { flex: 1 } }),
 			original ? h("button", { class: "btn danger ghost", onclick: del }, icon("trash")) : null,
 			h("button", { class: "btn", onclick: async () => { if (dirty) await save(); location.hash = `#/play/flow/${encodeURIComponent(flow.name)}`; } }, icon("play"), "Run"),
@@ -66,18 +69,17 @@ export async function flowView(name) {
 		return id;
 	}
 
-	function add(p, x, y) {
-		const last = flow.steps[flow.steps.length - 1];
-		const pos = { x: x ?? (last ? (last.x ?? 60) + 250 : 60), y: y ?? (last ? last.y ?? 150 : 150) };
+	/** Adds a step at a place in the line (the end when none is given). */
+	function add(p, at) {
 		let step;
 		if (p.type === "agent") {
 			const target = selected && flow.steps.find((s) => s.id === selected && s.type === "parallel");
-			if (target && x === undefined) { target.agents = [...new Set([...(target.agents || []), p.name])]; changed(); return; }
-			step = { id: uniqueId(p.name), agent: p.name, ...pos };
+			if (target && at === undefined) { target.agents = [...new Set([...(target.agents || []), p.name])]; changed(); return; }
+			step = { id: uniqueId(p.name), agent: p.name };
 		}
-		if (p.type === "approve") step = { id: uniqueId("approve"), type: "approve", question: "Does this look right?", ...pos };
-		if (p.type === "parallel") step = { id: uniqueId("together"), type: "parallel", agents: o.agents.slice(0, 2).map((a) => a.name), ...pos };
-		flow.steps.push(step);
+		if (p.type === "approve") step = { id: uniqueId("approve"), type: "approve", question: tr("Does this look right?") };
+		if (p.type === "parallel") step = { id: uniqueId("together"), type: "parallel", agents: o.agents.slice(0, 2).map((a) => a.name) };
+		flow.steps.splice(at === undefined ? flow.steps.length : Math.min(at, flow.steps.length), 0, step);
 		selected = step.id;
 		changed();
 	}
@@ -95,18 +97,16 @@ export async function flowView(name) {
 
 	function renderPalette() {
 		palette.innerHTML = "";
-		palette.append(h("div", { class: "eyebrow" }, "Agents"), h("p", { class: "hint" }, "Each agent runs with its own model, tools and a fresh conversation."));
+		palette.append(h("div", { class: "eyebrow" }, "Parts"), h("div", { class: "lead" }, "Agents"), h("p", { class: "hint" }, "Each step is an agent with its own model, tools and a fresh conversation. It gets what you send, or the step before, and its answer goes on."));
 		for (const a of o.agents) {
-			const it = h("div", { class: "pal-item", draggable: "true" }, swatch("agent"), h("div", { class: "txt" }, h("b", {}, a.name), h("small", {}, a.models.chat)));
-			it.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-forja", JSON.stringify({ type: "agent", name: a.name })));
+			const it = draggable(h("div", { class: "pal-item" }, swatch("agent"), h("div", { class: "txt" }, h("b", {}, a.name), h("small", {}, a.models.chat)), h("span", { class: "grip" }, "⋮⋮")), { type: "agent", name: a.name }, "agent");
 			it.addEventListener("click", () => add({ type: "agent", name: a.name }));
 			palette.append(it);
 		}
 		palette.append(h("a", { class: "btn", href: "#/agent/new", style: { margin: "4px 0 10px" } }, icon("plus"), "New agent"));
 		palette.append(h("h4", { class: "eyebrow" }, "Control"));
 		for (const [type, title, sub] of [["approve", "You approve", "the flow waits for your yes"], ["parallel", "Side by side", "several agents at once, answers joined"]]) {
-			const it = h("div", { class: "pal-item", draggable: "true" }, swatch(type), h("div", { class: "txt" }, h("b", {}, title), h("small", {}, sub)));
-			it.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-forja", JSON.stringify({ type })));
+			const it = draggable(h("div", { class: "pal-item" }, swatch(type), h("div", { class: "txt" }, h("b", {}, title), h("small", {}, sub)), h("span", { class: "grip" }, "⋮⋮")), { type }, type);
 			it.addEventListener("click", () => add({ type }));
 			palette.append(it);
 		}
@@ -165,12 +165,13 @@ export async function flowView(name) {
 	function render() {
 		renderTop();
 		renderPalette();
-		canvas.setGraph(flowNodes(flow, o.agents, { editable: true }));
+		canvas.setGraph(flowNodes(flow, o.agents, { editable: true, cols: Math.max(3, Math.floor(((canvas.el.clientWidth || 1000) - 40) / STEP_W)) }));
 		if (selected) canvas.select(selected);
 		renderInspector();
 	}
 
 	async function save() {
+		flow.steps.forEach((st) => { delete st.x; delete st.y; });
 		try {
 			const r = await api.put(`/flows/${encodeURIComponent(original || flow.name)}`, flow);
 			flow = r.spec;

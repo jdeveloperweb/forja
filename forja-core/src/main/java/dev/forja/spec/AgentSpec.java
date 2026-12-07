@@ -20,9 +20,14 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * Only {@code name} and {@code models.chat} are required: every other block is optional
  * and plugs into the agent when present. {@code team} lists other agents this one can
  * delegate to: each of them becomes a tool, named after the agent.
+ *
+ * <p>{@code language} is the language the agent answers in: {@code auto} (the default)
+ * mirrors whatever language the user writes in; a tag such as {@code pt-BR} or {@code en}
+ * pins it, whatever language the instructions are written in.
  */
 @JsonInclude(JsonInclude.Include.NON_EMPTY)
-public record AgentSpec(String name, String description, Models models, String instructions, List<String> tools,
+public record AgentSpec(String name, String description, Models models, String instructions, String language,
+		List<String> tools,
 		List<String> confirm, Memory memory, List<McpServer> mcp, List<String> knowledge, List<String> team,
 		Options options) {
 
@@ -93,6 +98,19 @@ public record AgentSpec(String name, String description, Models models, String i
 			maxSteps = maxSteps == null || maxSteps < 1 ? 8 : maxSteps;
 		}
 
+	}
+
+	/** Language tags the Studio offers, with the name a model understands best. */
+	public static final Map<String, String> LANGUAGES = Map.of("pt-BR", "Brazilian Portuguese", "pt-PT",
+			"European Portuguese", "en", "English", "es", "Spanish", "fr", "French", "de", "German", "it", "Italian");
+
+	/** The rule appended to the system prompt so the model answers in the right language. */
+	public String languageRule() {
+		if (this.language == null || this.language.isBlank() || this.language.equalsIgnoreCase("auto")) {
+			return "Always answer in the same language as the user's last message, even when these instructions or tool results are in another language.";
+		}
+		String name = LANGUAGES.getOrDefault(this.language, this.language);
+		return "Always answer in " + name + ", even when the user, these instructions or tool results use another language.";
 	}
 
 	/** The tools that need a human "yes" before they run. */

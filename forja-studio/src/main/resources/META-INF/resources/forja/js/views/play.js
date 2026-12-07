@@ -4,8 +4,8 @@ import { api, stream } from "../api.js";
 import { h, icon, swatch, toast, fmtMs } from "../ui.js";
 import { createCanvas, agentLayout } from "../canvas.js";
 import { store, refresh } from "../app.js";
-import { agentBlocks } from "./agent.js";
-import { flowNodes } from "./flow.js";
+import { agentBlocks, loopStrip } from "./agent.js";
+import { createTrack } from "../track.js";
 import { traceLine, metaLine } from "../trace.js";
 
 const newSession = () => "s-" + Math.random().toString(36).slice(2, 10);
@@ -27,37 +27,51 @@ export async function playView(kind, name) {
 	const timers = [];
 
 	// ---------- the bench ----------
-	const canvas = createCanvas({ editable: false });
+	const canvas = isFlow ? null : createCanvas({ editable: false });
+	const track = isFlow ? createTrack(spec, o.agents) : null;
 	const liveEl = h("span", { class: "live" });
-	const statusEl = h("span", { class: "muted" }, "idle");
+	const statusEl = h("span", { class: "status" }, "idle");
+	const legend = h("div", { class: "stage-legend" },
+		h("span", {}, h("i", { class: "hot" }), "working now"), h("span", {}, h("i", { class: "done" }), "done"),
+		h("span", {}, h("i", { class: "wait" }), "waiting for you"), h("span", {}, h("i"), "not yet"));
 	const stage = h("section", { class: "play-stage" },
 		h("div", { class: "stage-bar" }, swatch(isFlow ? "flow" : "agent"), h("b", {}, spec.name), liveEl, statusEl,
 			h("div", { style: { flex: 1 } }),
-			h("a", { class: "btn ghost", href: `#/${isFlow ? "flow" : "agent"}/${encodeURIComponent(spec.name)}` }, "Edit")),
-		canvas.el);
+			h("a", { class: "btn ghost sm", href: `#/${isFlow ? "flow" : "agent"}/${encodeURIComponent(spec.name)}` }, "Edit")),
+		legend, isFlow ? track.el : canvas.el);
+	let loop = null;
 
 	function drawBench() {
-		if (isFlow) {
-			// steps wrap into rows that fit the stage, read left to right, top to bottom
-			const g = flowNodes(spec, o.agents);
-			const cols = Math.max(1, Math.floor(((canvas.el.clientWidth || 600) - 40) / 240));
-			g.nodes.forEach((n, i) => { n.x = 30 + (i % cols) * 240; n.y = 40 + Math.floor(i / cols) * 170; });
-			g.wires.forEach((w) => { w.flow = cols > 1 && g.nodes.findIndex((n) => n.id === w.to) % cols !== 0; });
-			canvas.setGraph(g);
-			return;
-		}
+		if (isFlow) { track.reset(); return; }
 		const list = agentBlocks(spec, o);
-		const lay = agentLayout(list, canvas.el.clientWidth || 900);
+		const lay = agentLayout(list, canvas.el.clientWidth || 1000, false);
+		loop = loopStrip();
 		canvas.setGraph({
-			nodes: [{ id: "core", core: true, kind: "agent", label: "agent", title: spec.name, x: lay.core.x, y: lay.core.y, body: h("div", {}, spec.description || "") }, ...lay.blocks],
+			nodes: [{ id: "core", core: true, kind: "agent", label: "agent", title: spec.name, x: lay.core.x, y: lay.core.y, body: h("div", {}, spec.description || ""), extra: loop }, ...lay.blocks],
+			zones: lay.zones,
 			wires: lay.blocks.map((b) => ({ from: b.id, to: "core" })),
 		});
 	}
 
+	/** Lights one move of the agent loop; the ones before it stay marked as passed. */
+	function loopAt(k) {
+		if (!loop) return;
+		for (const span of loop.children) {
+			if (span.classList.contains("on") && span.dataset.k !== k) { span.classList.remove("on"); span.classList.add("was"); }
+			if (span.dataset.k === k) { span.classList.add("on"); span.classList.remove("was"); }
+		}
+	}
+	function loopReset() { loop?.querySelectorAll("span").forEach((x) => x.classList.remove("on", "was")); }
+
 	// ---------- the conversation ----------
+	const suggestions = isFlow ? ["Why do birds migrate?", "The history of the espresso machine"]
+		: (spec.tools || []).includes("tasks") ? ["Add a task: renew my passport next friday", "What do I have to do?", "Remember that I prefer short answers"]
+			: ["What can you do?", "Explain in two lines what you are for"];
 	const msgs = h("div", { class: "msgs" },
-		h("div", { class: "muted small", style: { textAlign: "center", margin: "auto 0" } },
-			isFlow ? tr(`Send a topic: it goes through ${spec.steps.length} steps.`) : "Say something. Every step it takes shows up here and lights up on the bench."));
+		h("div", { class: "welcome" },
+			h("h3", {}, isFlow ? tr(`${spec.steps.length} steps, in order`) : tr(`Talk to ${spec.name}`)),
+			h("div", {}, isFlow ? "Send a topic. Each step lights up on the right as it works, with its time and what it hands on." : "Every move it makes lights up on the right: what it recalls, which model thinks, which tool it uses."),
+			h("div", { class: "chips" }, suggestions.map((t) => h("button", { class: "chip", onclick: () => { input.value = tr(t); send(); } }, t)))));
 	const input = h("textarea", { class: "input", rows: 1, placeholder: isFlow ? "What should the flow work on?" : tr(`Message ${spec.name}…`) });
 	const thumbs = h("div", { class: "thumbs" });
 	const sendBtn = h("button", { class: "btn primary", title: "Send (Enter)" }, icon("send"));
@@ -73,6 +87,7 @@ export async function playView(kind, name) {
 			session = newSession();
 			msgs.innerHTML = "";
 			canvas.clearHeat();
+			loopReset();
 			toast("New conversation");
 		} }, icon("plus"), "New conversation") : null);
 
@@ -107,7 +122,7 @@ export async function playView(kind, name) {
 	async function send() {
 		const text = input.value.trim();
 		if (!text || running) return;
-		if (msgs.querySelector(".muted.small")) msgs.innerHTML = "";
+		msgs.querySelector(".welcome")?.remove();
 		msgs.append(h("div", { class: "msg you" }, text, images.map((src) => h("img", { src }))));
 		const sentImages = images;
 		images = [];
@@ -117,13 +132,16 @@ export async function playView(kind, name) {
 
 		const answer = h("div", { class: "answer thinking" }, "thinking…");
 		const traceBox = h("div", { class: "trace" });
-		const details = h("details", { open: true }, h("summary", {}, "steps"), traceBox);
+		const summary = h("summary", {}, h("span", { class: "live" }), h("span", {}, "x-ray of this answer"));
+		const details = h("details", { class: "xray" }, summary, traceBox);
 		const asks = h("div");
 		const bot = h("div", { class: "msg bot" }, details, asks, answer);
 		msgs.append(bot);
 		scroll();
 
-		canvas.clearHeat();
+		canvas?.clearHeat();
+		track?.reset();
+		loopReset();
 		const controller = new AbortController();
 		running = { controller, runId: null };
 		sendBtn.replaceChildren(icon("stop"));
@@ -142,6 +160,7 @@ export async function playView(kind, name) {
 			if (!block) return;
 			const id = { memory: "memory:long", vision: "model:vision" }[block]
 				|| (block === "knowledge" ? "knowledge:" + (spec.knowledge?.[0] || "") : block);
+			if (!canvas) return;
 			canvas.heat(id, state);
 			canvas.wireHeat(id, "core", state === "hot" ? "hot" : state === "done" ? "done" : null);
 		};
@@ -156,65 +175,59 @@ export async function playView(kind, name) {
 				case "route": {
 					const role = Object.entries(spec.models || {}).find(([, m]) => m === d.model)?.[0];
 					if (role) modelBlock = "model:" + role;
-					canvas.heat("model:router", "done");
-					canvas.wireHeat("model:router", "core", "done");
+					heatBlock("model:router", "done");
+					loopAt("route");
 					break;
 				}
-				case "memory.recalled": heatBlock("memory", "done"); break;
+				case "memory.recalled": heatBlock("memory", "done"); loopAt("recall"); break;
 				case "model.started":
 					draft = "";
-					statusEl.textContent = tr(`${d.model || "model"} thinking`);
-					if (isFlow) break;
+					statusEl.textContent = d.warm === false ? tr(`loading ${d.model} into memory…`) : tr(`${d.model || "model"} thinking`);
+					if (isFlow) { if (lastStep) track.model(lastStep, d.model, d.warm !== false); break; }
 					if (sub) { heatBlock("team:" + d.agent, "hot"); break; }
 					canvas.heat("core", "hot");
 					heatBlock(modelBlock, "hot");
+					loopAt("think");
+					if (d.warm === false && answer.classList.contains("thinking")) answer.textContent = tr(`${d.model} is not in memory yet: Ollama is loading it. With no GPU this takes a minute or two, then it stays warm.`);
 					break;
 				case "model.completed":
 					if (!isFlow && !sub) heatBlock(modelBlock, "done");
 					break;
 				case "text":
 					draft += d.delta || "";
-					if (!sub) { answer.textContent = draft; answer.classList.remove("thinking"); scroll(); }
+					if (isFlow) { if (lastStep) track.text(lastStep, d.delta || ""); break; }
+					if (!sub) { answer.textContent = draft; answer.classList.remove("thinking"); loopAt("answer"); scroll(); }
 					break;
 				case "tool.started":
 					statusEl.textContent = tr(`using ${d.name}`);
 					toolBlock.set(d.name, d.block);
-					if (!isFlow) heatBlock(d.block, "hot");
+					if (isFlow) { if (lastStep) track.tool(lastStep, d.name); }
+					else { heatBlock(d.block, "hot"); loopAt("act"); }
 					break;
 				case "tool.completed": if (!isFlow) heatBlock(d.block, "done"); break;
 				case "tool.failed": if (!isFlow) heatBlock(toolBlock.get(d.name), "failed"); break;
 				case "step.started": {
-					const ids = spec.steps.map((s) => s.id);
-					const i = ids.indexOf(d.step);
-					if (i > 0) canvas.wireHeat(ids[i - 1], d.step, "hot");
-					canvas.heat(d.step, "hot");
-					canvas.center(d.step);
+					track.start(d.step, d.model);
 					lastStep = d.step;
 					statusEl.textContent = tr(`step ${d.step}`);
 					answer.textContent = tr(`${d.agent} is working on ${d.step}…`);
 					answer.classList.add("thinking");
 					break;
 				}
-				case "step.completed": {
-					const ids = spec.steps.map((s) => s.id);
-					const i = ids.indexOf(d.step);
-					if (i > 0) canvas.wireHeat(ids[i - 1], d.step, "done");
-					canvas.heat(d.step, "done");
-					break;
-				}
+				case "step.completed": track.done(d.step, d.output); break;
 				case "confirm.required": asks.append(confirmCard(d)); scroll(); break;
-				case "approve.required": canvas.heat(d.step, "hot"); asks.append(approveCard(d)); scroll(); break;
+				case "approve.required": lastStep = d.step; track.wait(d.step); answer.textContent = tr("Waiting for your approval…"); asks.append(approveCard(d)); scroll(); break;
+				case "approve.answered": track.answered(lastStep, d.approved); break;
 				case "run.completed":
 				case "run.failed":
 					finished = true;
-					if (!isFlow) canvas.heat("core", e.type === "run.completed" ? "done" : "failed");
-					if (lastStep && e.type === "run.failed") canvas.heat(lastStep, "failed");
+					if (!isFlow) { canvas.heat("core", e.type === "run.completed" ? "done" : "failed"); loopAt(null); }
+					if (isFlow && lastStep && e.type === "run.failed") track.fail(lastStep, d.error);
 					answer.classList.remove("thinking");
 					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error || tr("The run failed."); }
 					else answer.textContent = d.output || draft || tr("(no answer)");
 					bot.append(metaLine(d));
-					details.open = false;
-					details.querySelector("summary").textContent = tr(`${traceBox.children.length} steps · ${fmtMs(d.durationMs)}`);
+					summary.replaceChildren(h("span", {}, tr(`x-ray · ${traceBox.children.length} events · ${fmtMs(d.durationMs)}`)));
 					break;
 			}
 		};
@@ -232,6 +245,8 @@ export async function playView(kind, name) {
 		}
 		finally {
 			clearInterval(tick);
+			summary.querySelector(".live")?.remove();
+			track?.stop();
 			liveEl.textContent = tr("");
 			statusEl.textContent = tr("idle");
 			running = null;
@@ -278,7 +293,7 @@ export async function playView(kind, name) {
 
 	const el = h("div", { class: "play" }, chat, stage);
 	setTimeout(() => { drawBench(); input.focus(); }, 0);
-	return { el, cleanup: () => { timers.forEach(clearInterval); running?.controller.abort(); } };
+	return { el, cleanup: () => { timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
 }
 
 function pretty(args) {

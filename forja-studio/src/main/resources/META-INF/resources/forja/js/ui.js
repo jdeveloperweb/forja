@@ -6,7 +6,7 @@ export function h(tag, attrs = {}, ...children) {
 	for (const [k, v] of Object.entries(attrs || {})) {
 		if (v === undefined || v === null || v === false) continue;
 		if (k === "class") el.className = v;
-		else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+		else if (k === "style" && typeof v === "object") { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith("--")) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
 		else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
 		else if (k === "html") el.innerHTML = v;
 		else el.setAttribute(k, v === true ? "" : (k === "placeholder" || k === "title" || k === "aria-label") ? tExact(v) : v);
@@ -56,14 +56,22 @@ export function icon(name) {
 
 export const COLORS = {
 	model: "var(--c-model)", vision: "var(--c-vision)", memory: "var(--c-memory)", tools: "var(--c-tools)",
-	mcp: "var(--c-mcp)", knowledge: "var(--c-knowledge)", team: "var(--c-team)", agent: "var(--ink)",
-	approve: "var(--c-approve)", parallel: "var(--c-team)",
+	mcp: "var(--c-mcp)", knowledge: "var(--c-knowledge)", team: "var(--c-team)", agent: "var(--c-agent)",
+	approve: "var(--c-approve)", parallel: "var(--c-team)", flow: "var(--c-agent)",
 };
 
+/** A tinted square with the icon of a kind of part: the color says what the part is. */
 export function swatch(kind, size) {
-	const el = h("span", { class: "ic", style: { background: COLORS[kind] || "var(--ink)" } }, icon(kind === "parallel" ? "parallel" : kind));
+	const el = h("span", { class: "ic", style: { "--k": COLORS[kind] || "var(--ink)" } }, icon(kind === "parallel" ? "parallel" : kind));
 	if (size) Object.assign(el.style, { width: size + "px", height: size + "px" });
 	return el;
+}
+
+/** The Forja mark: an anvil-shaped block with a hot spot. */
+export function mark() {
+	const span = document.createElement("span");
+	span.innerHTML = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#1f2328"/><path d="M7 11h18v3c-3 0-5 1.5-5 4v3h3v3H9v-3h3v-3c0-2.5-2-4-5-4z" fill="#e9ecef"/><circle cx="21" cy="8" r="3" fill="#ffb547"/><circle cx="21" cy="8" r="5.5" fill="#f0561d" opacity=".25"/></svg>';
+	return span.firstChild;
 }
 
 export function toast(message, bad) {

@@ -504,7 +504,8 @@ public class AgentRunner {
 				.action((String previous, ExecutionContext ctx) -> {
 					String input = render(step.input(), outputs, previous);
 					emit(ctx.getPath() + nodeId + "/", "step.started",
-							Map.of("step", step.id(), "agent", agentName, "input", input));
+							Map.of("step", step.id(), "agent", agentName, "input", input, "model",
+									spec.models().chat() == null ? "" : spec.models().chat()));
 					String out = agent.nestedResult(input, ctx, nodeId, ExecutionContextPropagation.ISOLATED).output();
 					outputs.put(nodeId, out == null ? "" : out);
 					if (nodeId.equals(step.id())) {
@@ -680,6 +681,8 @@ public class AgentRunner {
 						? "\n\nThe user attached image(s): call lookAtImage to see them before answering."
 						: "\n\nThe user attached image(s), but you cannot see images: say so.");
 			}
+			// last, so even a small model still has it in mind when it writes the answer
+			out.append("\n\n").append(spec.languageRule());
 			return out.toString();
 		}
 
@@ -690,7 +693,16 @@ public class AgentRunner {
 			switch (event) {
 				case ModelCallStartedEvent e -> {
 					this.modelStarted.put(path, now);
-					emit(path, "model.started", Map.of("model", this.agentModels.getOrDefault(agent, "")));
+					String model = this.agentModels.getOrDefault(agent, "");
+					// cold means Ollama must first load it into memory: on a CPU box that is the slow part
+					boolean warm;
+					try {
+						warm = AgentRunner.this.models.loadedModels().contains(model);
+					}
+					catch (RuntimeException ex) {
+						warm = true;
+					}
+					emit(path, "model.started", Map.of("model", model, "warm", warm));
 				}
 				case ModelFrameEvent e when e.frame() instanceof TextDelta delta -> {
 					if (this.ttft == 0) {

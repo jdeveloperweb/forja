@@ -1,23 +1,38 @@
-// The workbench canvas: blocks on a mat, wired together, that glow while the agent uses them.
+// The workbench canvas: parts on a mat, wired together, that glow while the agent uses them.
 // One component for building an agent, building a flow, and watching a run.
-import { h, swatch, icon } from "./ui.js";
+import { h, swatch, icon, COLORS } from "./ui.js";
 
 const SVG = "http://www.w3.org/2000/svg";
+const DRAG = "application/x-forja";
+let wireSeq = 0;
+
+/** Marks a palette element as draggable onto a canvas. The kind lights up the sockets that take it. */
+export function draggable(el, payload, kind) {
+	el.setAttribute("draggable", "true");
+	el.addEventListener("dragstart", (e) => {
+		e.dataTransfer.setData(DRAG, JSON.stringify(payload));
+		e.dataTransfer.setData(`${DRAG}-${kind}`, "1");
+		e.dataTransfer.effectAllowed = "copy";
+	});
+	return el;
+}
 
 export function createCanvas(opts = {}) {
-	const { editable = true, onDrop, onSelect, onMove, onConnect, onRemove, hint } = opts;
+	const { editable = true, onDrop, onSelect, onMove, onConnect, onRemove, onSocket, hint } = opts;
 	const wrap = h("div", { class: "canvas-wrap" });
 	const board = h("div", { class: "canvas" });
 	const svg = document.createElementNS(SVG, "svg");
 	svg.classList.add("wires");
 	board.append(svg);
 	wrap.append(board);
-	let hintEl = hint ? h("div", { class: "canvas-hint" }, hint) : null;
+	const hintEl = hint ? h("div", { class: "canvas-hint" }, hint) : null;
 	if (hintEl) wrap.append(hintEl);
 
 	let nodes = [];
 	let wires = [];
+	let zones = [];
 	const els = new Map();
+	const zoneEls = [];
 	const heat = new Map();
 	const wireHeat = new Map();
 	let selected = null;
@@ -25,20 +40,27 @@ export function createCanvas(opts = {}) {
 
 	// ---- drop from the palette ----
 	if (editable && onDrop) {
-		wrap.addEventListener("dragover", (e) => {
-			if ([...e.dataTransfer.types].includes("application/x-forja")) {
-				e.preventDefault();
-				wrap.classList.add("drop");
-			}
+		const kindOf = (e) => [...e.dataTransfer.types].map((t) => t.match(/^application\/x-forja-(.+)$/)?.[1]).find(Boolean);
+		let depth = 0;
+		wrap.addEventListener("dragenter", (e) => {
+			if (![...e.dataTransfer.types].includes(DRAG)) return;
+			depth++;
+			const kind = kindOf(e);
+			wrap.classList.add("dragging");
+			for (const n of nodes) if (n.socket) els.get(n.id)?.classList.toggle("fits", (n.accepts || []).includes(kind));
 		});
-		wrap.addEventListener("dragleave", () => wrap.classList.remove("drop"));
+		wrap.addEventListener("dragover", (e) => {
+			if ([...e.dataTransfer.types].includes(DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; wrap.classList.add("drop"); }
+		});
+		const end = () => { depth = 0; wrap.classList.remove("drop", "dragging"); };
+		wrap.addEventListener("dragleave", () => { if (--depth <= 0) end(); });
 		wrap.addEventListener("drop", (e) => {
-			wrap.classList.remove("drop");
-			const raw = e.dataTransfer.getData("application/x-forja");
+			end();
+			const raw = e.dataTransfer.getData(DRAG);
 			if (!raw) return;
 			e.preventDefault();
 			const r = board.getBoundingClientRect();
-			onDrop(JSON.parse(raw), Math.round((e.clientX - r.left) / scale - 90), Math.round((e.clientY - r.top) / scale - 24));
+			onDrop(JSON.parse(raw), Math.round((e.clientX - r.left) / scale - 100), Math.round((e.clientY - r.top) / scale - 26));
 		});
 	}
 	wrap.addEventListener("pointerdown", (e) => {
@@ -48,27 +70,37 @@ export function createCanvas(opts = {}) {
 	function setGraph(graph) {
 		nodes = graph.nodes;
 		wires = graph.wires || [];
+		zones = graph.zones || [];
 		for (const el of els.values()) el.remove();
 		els.clear();
+		zoneEls.splice(0).forEach((z) => z.remove());
+		for (const z of zones) {
+			const el = h("div", { class: "zone", style: { left: z.x + "px", top: z.y + "px" } }, z.title, z.text ? h("small", {}, z.text) : null);
+			zoneEls.push(el);
+			board.append(el);
+		}
 		for (const n of nodes) {
 			const el = renderNode(n);
 			els.set(n.id, el);
 			board.append(el);
 		}
-		if (hintEl) hintEl.classList.toggle("hidden", nodes.length > 1 || !editable);
+		if (hintEl) hintEl.classList.toggle("hidden", !editable || nodes.filter((n) => !n.socket && !n.core).length > 0);
 		requestAnimationFrame(layout);
 	}
 
 	function renderNode(n) {
 		const el = h("div", {
-			class: "node" + (n.core ? " agent-core" : "") + (n.id === selected ? " sel" : ""),
-			style: { left: n.x + "px", top: n.y + "px" },
+			class: "node kind-" + n.kind + (n.core ? " agent-core" : "") + (n.socket ? " socket" : "") + (n.id === selected ? " sel" : ""),
+			style: { left: n.x + "px", top: n.y + "px", "--k": COLORS[n.kind] || "var(--ink)" },
 			"data-id": n.id,
 			tabindex: 0,
+			role: "button",
 		},
-			h("div", { class: "hd" }, swatch(n.kind), h("div", { style: { minWidth: 0 } }, h("div", { class: "kd" }, n.label || n.kind), h("div", { class: "nm" }, n.title))),
+			n.order ? h("span", { class: "order" }, n.order) : null,
+			h("div", { class: "hd" }, n.socket ? h("span", { class: "ic" }, icon("plus")) : swatch(n.kind),
+				h("div", { style: { minWidth: 0 } }, n.label ? h("div", { class: "kd" }, n.label) : null, h("div", { class: "nm" }, n.title))),
 			n.body ? h("div", { class: "bd" }, n.body) : null,
-			h("div", { class: "heat" }),
+			n.extra || null,
 		);
 		if (n.ports?.in) el.append(h("span", { class: "port in" }));
 		if (n.ports?.out) {
@@ -76,13 +108,13 @@ export function createCanvas(opts = {}) {
 			el.append(out);
 			if (editable && onConnect) out.addEventListener("pointerdown", (e) => startWire(e, n));
 		}
-		if (editable && onRemove && !n.core) {
-			el.append(h("button", { class: "x", title: "Remove", onclick: (e) => { e.stopPropagation(); onRemove(n.id); } }, icon("x")));
+		if (editable && onRemove && !n.core && !n.socket) {
+			el.append(h("button", { class: "x", title: "Remove", "aria-label": "Remove", onclick: (e) => { e.stopPropagation(); onRemove(n.id); } }, icon("x")));
 		}
-		el.addEventListener("click", () => select(n.id));
+		el.addEventListener("click", () => (n.socket ? onSocket?.(n) : select(n.id)));
 		el.addEventListener("keydown", (e) => {
-			if (e.key === "Enter") select(n.id);
-			if ((e.key === "Delete" || e.key === "Backspace") && editable && onRemove && !n.core) onRemove(n.id);
+			if (e.key === "Enter") (n.socket ? onSocket?.(n) : select(n.id));
+			if ((e.key === "Delete" || e.key === "Backspace") && editable && onRemove && !n.core && !n.socket) onRemove(n.id);
 		});
 		if (editable && n.movable) dragNode(el, n);
 		const state = heat.get(n.id);
@@ -153,7 +185,8 @@ export function createCanvas(opts = {}) {
 		const a = els.get(fromId), b = els.get(toId);
 		const ax = a.offsetLeft + a.offsetWidth / 2, ay = a.offsetTop + a.offsetHeight / 2;
 		const bx = b.offsetLeft + b.offsetWidth / 2, by = b.offsetTop + b.offsetHeight / 2;
-		if (Math.abs(bx - ax) * 0.6 >= Math.abs(by - ay)) return bx > ax ? ["right", "left"] : ["left", "right"];
+		// beside the core, or clearly to its side: wire horizontally
+		if (Math.abs(bx - ax) > (a.offsetWidth + b.offsetWidth) / 2 + 10 && Math.abs(bx - ax) * 0.5 >= Math.abs(by - ay) * 0.3) return bx > ax ? ["right", "left"] : ["left", "right"];
 		return by > ay ? ["bottom", "top"] : ["top", "bottom"];
 	}
 
@@ -168,17 +201,39 @@ export function createCanvas(opts = {}) {
 	}
 
 	function drawWires() {
-		svg.querySelectorAll("path.wire").forEach((p) => p.remove());
+		svg.querySelectorAll(".wire, .spark").forEach((p) => p.remove());
 		for (const w of wires) {
 			if (!els.has(w.from) || !els.has(w.to)) continue;
-			const [sa, sb] = w.flow ? ["right", "left"] : sides(w.from, w.to);
+			const [sa, sb] = w.flow ? ["right", "left"] : w.wrap ? ["bottom", "top"] : sides(w.from, w.to);
 			const a = anchor(w.from, sa), b = anchor(w.to, sb);
 			const p = document.createElementNS(SVG, "path");
+			const id = "w" + ++wireSeq;
+			p.setAttribute("id", id);
 			p.setAttribute("d", curve(a.x, a.y, b.x, b.y, sa === "top" || sa === "bottom"));
 			p.classList.add("wire");
+			if (w.dashed) p.setAttribute("stroke-dasharray", "4 5");
 			const state = wireHeat.get(w.from + ">" + w.to) || wireHeat.get(w.to + ">" + w.from);
 			if (state) p.classList.add(state);
 			svg.append(p);
+			if (state === "hot") {
+				// a spark runs along the wire while the part is in use
+				const reverse = wireHeat.has(w.to + ">" + w.from) && !wireHeat.has(w.from + ">" + w.to);
+				for (const delay of [0, 0.45]) {
+					const c = document.createElementNS(SVG, "circle");
+					c.setAttribute("r", "3.5");
+					c.classList.add("spark");
+					const m = document.createElementNS(SVG, "animateMotion");
+					m.setAttribute("dur", "0.9s");
+					m.setAttribute("begin", delay + "s");
+					m.setAttribute("repeatCount", "indefinite");
+					if (reverse) { m.setAttribute("keyPoints", "1;0"); m.setAttribute("keyTimes", "0;1"); m.setAttribute("calcMode", "linear"); }
+					const mp = document.createElementNS(SVG, "mpath");
+					mp.setAttribute("href", "#" + id);
+					m.append(mp);
+					c.append(m);
+					svg.append(c);
+				}
+			}
 		}
 	}
 
@@ -191,10 +246,10 @@ export function createCanvas(opts = {}) {
 		const avail = wrap.clientWidth - 8;
 		scale = avail > 0 ? Math.max(0.5, Math.min(1, avail / (maxX + 40))) : 1;
 		board.style.zoom = scale;
-		board.style.width = maxX + 80 + "px";
-		board.style.height = maxY + 80 + "px";
-		svg.setAttribute("width", maxX + 80);
-		svg.setAttribute("height", maxY + 80);
+		board.style.width = maxX + 60 + "px";
+		board.style.height = maxY + 60 + "px";
+		svg.setAttribute("width", maxX + 60);
+		svg.setAttribute("height", maxY + 60);
 		drawWires();
 	}
 
@@ -208,7 +263,7 @@ export function createCanvas(opts = {}) {
 		if (state) heat.set(id, state); else heat.delete(id);
 		const el = els.get(id);
 		if (!el) return;
-		el.classList.remove("hot", "done", "failed");
+		el.classList.remove("hot", "done", "failed", "wait");
 		if (state) el.classList.add(state);
 	}
 
@@ -221,7 +276,7 @@ export function createCanvas(opts = {}) {
 	function clearHeat() {
 		heat.clear();
 		wireHeat.clear();
-		for (const el of els.values()) el.classList.remove("hot", "done", "failed");
+		for (const el of els.values()) el.classList.remove("hot", "done", "failed", "wait");
 		drawWires();
 	}
 
@@ -231,33 +286,62 @@ export function createCanvas(opts = {}) {
 		wrap.scrollTo({ left: (el.offsetLeft + el.offsetWidth / 2) * scale - wrap.clientWidth / 2, top: (el.offsetTop + el.offsetHeight / 2) * scale - wrap.clientHeight / 2, behavior: "smooth" });
 	}
 
+	function element(id) { return els.get(id); }
+
 	let lastW = 0;
 	new ResizeObserver(() => { if (wrap.clientWidth !== lastW) { lastW = wrap.clientWidth; layout(); } }).observe(wrap);
-	return { el: wrap, setGraph, select, heat: setHeat, wireHeat: setWireHeat, clearHeat, center, layout };
+	return { el: wrap, setGraph, select, heat: setHeat, wireHeat: setWireHeat, clearHeat, center, layout, element };
 }
 
 /**
- * Places the blocks of an agent around it: models above, memory on the left, tools and MCP
- * on the right, knowledge and team below.
+ * The anatomy of an agent: its brain above, memory and knowledge on the left, its hands
+ * (tools, MCP) on the right, its team below. Each region keeps an empty socket that says
+ * what it is for, so the board explains the agent while you build it.
  */
-export function agentLayout(blocks, width) {
-	const W = Math.max(width || 900, 760);
-	const cx = Math.round(W / 2 - 115), cy = 250;
-	const groups = { top: [], left: [], right: [], bottom: [] };
+export const REGIONS = {
+	brain: { title: "Brain", text: "the models that think. One drives, others route, reason or see.", accepts: ["model", "vision"] },
+	memory: { title: "Memory", text: "what it keeps between messages, and what it looks up in your documents.", accepts: ["memory", "knowledge"] },
+	hands: { title: "Hands", text: "what it can do in the world: your code's tools and MCP servers.", accepts: ["tools", "mcp"] },
+	team: { title: "Team", text: "other agents it hands work to.", accepts: ["team"] },
+};
+
+export function agentLayout(blocks, width, sockets = true) {
+	const NODE = 214, GAP = 22;
+	const W = Math.max(width || 1000, 900);
+	const perRow = Math.max(3, Math.floor((W - 40) / (NODE + GAP)));
+	const groups = { brain: [], memory: [], hands: [], team: [] };
 	for (const b of blocks) {
-		const side = b.kind === "model" || b.kind === "vision" ? "top"
-			: b.kind === "memory" ? "left"
-				: b.kind === "tools" || b.kind === "mcp" ? "right" : "bottom";
-		groups[side].push(b);
+		const region = b.kind === "model" || b.kind === "vision" ? "brain"
+			: b.kind === "memory" || b.kind === "knowledge" ? "memory"
+				: b.kind === "tools" || b.kind === "mcp" ? "hands" : "team";
+		groups[region].push(b);
+	}
+	if (sockets) {
+		const socket = (region, label) => ({ id: "socket:" + region, socket: true, kind: REGIONS[region].accepts[0], accepts: REGIONS[region].accepts, region, title: label });
+		groups.brain.push(socket("brain", "Add a model"));
+		groups.memory.push(socket("memory", "Add memory or documents"));
+		groups.hands.push(socket("hands", "Add a tool"));
+		groups.team.push(socket("team", "Add a teammate"));
 	}
 	const placed = [];
-	groups.top.forEach((b, i) => placed.push({ ...b, x: spread(i, groups.top.length, cx + 22, 200), y: 30 }));
-	groups.left.forEach((b, i) => placed.push({ ...b, x: Math.max(10, cx - 260), y: cy - 20 + i * 110 }));
-	groups.right.forEach((b, i) => placed.push({ ...b, x: cx + 300 + Math.floor(i / 4) * 210, y: 150 + (i % 4) * 96 }));
-	groups.bottom.forEach((b, i) => placed.push({ ...b, x: spread(i, groups.bottom.length, cx + 22, 200), y: cy + 210 }));
-	return { core: { x: cx, y: cy }, blocks: placed };
-}
-
-function spread(i, n, center, gap) {
-	return Math.max(10, Math.round(center - ((n - 1) * gap) / 2 + i * gap));
+	// a centred row that wraps when it is wider than the bench
+	const row = (list, y) => list.forEach((b, i) => {
+		const n = Math.min(perRow, list.length - Math.floor(i / perRow) * perRow);
+		placed.push({ ...b, x: Math.max(20, Math.round(W / 2 - ((n * (NODE + GAP) - GAP) / 2) + (i % perRow) * (NODE + GAP))), y: y + Math.floor(i / perRow) * 96 });
+	});
+	row(groups.brain, 46);
+	const shift = (Math.ceil(groups.brain.length / perRow) - 1) * 96;
+	const cx = Math.round(W / 2 - 135), cy = 236 + shift;
+	const leftX = Math.max(20, cx - NODE - 110), rightX = cx + 270 + 110;
+	groups.memory.forEach((b, i) => placed.push({ ...b, x: leftX - Math.floor(i / 4) * (NODE + GAP), y: 196 + shift + (i % 4) * 112 }));
+	groups.hands.forEach((b, i) => placed.push({ ...b, x: rightX + Math.floor(i / 4) * (NODE + GAP), y: 196 + shift + (i % 4) * 112 }));
+	const bottom = Math.max(196 + shift + Math.min(4, Math.max(groups.memory.length, groups.hands.length)) * 112 + 30, cy + 290);
+	row(groups.team, bottom);
+	const zones = [
+		{ x: W / 2 - 110, y: 8, title: REGIONS.brain.title },
+		{ x: leftX, y: 166 + shift, title: REGIONS.memory.title },
+		{ x: rightX, y: 166 + shift, title: REGIONS.hands.title },
+		{ x: W / 2 - 110, y: bottom - 30, title: REGIONS.team.title },
+	];
+	return { core: { x: cx, y: cy }, blocks: placed, zones };
 }

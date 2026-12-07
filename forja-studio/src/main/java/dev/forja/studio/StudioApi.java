@@ -74,6 +74,8 @@ public class StudioApi {
 
 	private final ForjaProperties props;
 
+	private final AgentExport export;
+
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
 	public StudioApi(AgentSpecStore agents, FlowStore flows, OllamaModels models, ToolCatalog catalog,
@@ -91,6 +93,7 @@ public class StudioApi {
 		this.runner = runner;
 		this.crivo = crivo;
 		this.props = props;
+		this.export = new AgentExport(agents, catalog);
 	}
 
 	/** Everything the workbench palette needs, in one call. */
@@ -143,6 +146,41 @@ public class StudioApi {
 	@PostMapping("/agents/parse")
 	public AgentSpec parseAgent(@RequestBody Map<String, String> body) {
 		return this.agents.parse(body.get("yaml"));
+	}
+
+	/** The agent as a project you can take anywhere: path to file content. */
+	@GetMapping("/agents/{name}/export")
+	public Map<String, String> exportAgent(@PathVariable String name, @RequestParam(defaultValue = "en") String lang) {
+		return this.export.files(name, lang.startsWith("pt"));
+	}
+
+	@GetMapping("/agents/{name}/export.zip")
+	public ResponseEntity<byte[]> exportZip(@PathVariable String name, @RequestParam(defaultValue = "en") String lang) {
+		return ResponseEntity.ok()
+			.header("Content-Type", "application/zip")
+			.header("Content-Disposition", "attachment; filename=\"" + name + ".zip\"")
+			.body(this.export.zip(name, lang.startsWith("pt")));
+	}
+
+	/**
+	 * Asks an agent and waits for the answer: the plain way to call it from any other system.
+	 * Body: {@code text}, optional {@code session} (one per user keeps conversations apart).
+	 */
+	@PostMapping("/agents/{name}/ask")
+	public Map<String, Object> ask(@PathVariable String name, @RequestBody Map<String, String> body) {
+		String text = body.get("text");
+		if (text == null || text.isBlank()) {
+			throw new IllegalArgumentException("text is required");
+		}
+		AgentRunner.Result result = this.runner.run(AgentRunner.Request.agent(name,
+				body.getOrDefault("session", "api"), text, List.of(), "api"), event -> {
+				}, java.time.Duration.ofMinutes(5));
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("answer", result.output() == null ? "" : result.output());
+		out.put("status", result.record().status());
+		out.put("runId", result.record().id());
+		out.put("ms", result.record().durationMs());
+		return out;
 	}
 
 	@DeleteMapping("/agents/{name}")

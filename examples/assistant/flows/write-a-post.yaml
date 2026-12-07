@@ -3,16 +3,12 @@ description: Research, write, review, and a human says yes before it is done.
 steps:
   - id: research
     agent: researcher
-    x: 80
-    y: 160
   - id: write
     agent: writer
     input: |
       Write a short post about: {{input}}
       Use only these notes:
       {{research}}
-    x: 340
-    y: 160
   - id: review
     agent: reviewer
     input: |
@@ -21,10 +17,6 @@ steps:
 
       Text to review:
       {{previous}}
-    x: 600
-    y: 160
   - id: publish
     type: approve
     question: Publish this post?
-    x: 860
-    y: 160

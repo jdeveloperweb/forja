@@ -1,7 +1,7 @@
 // Forja Studio: shell, routing and shared state.
 import { t as tr, lang, setLang, LANGS } from "./i18n.js";
 import { api } from "./api.js";
-import { h, icon } from "./ui.js";
+import { h, icon, mark } from "./ui.js";
 import { homeView } from "./views/home.js";
 import { agentView } from "./views/agent.js";
 import { flowView } from "./views/flow.js";
@@ -26,10 +26,13 @@ export async function refresh() {
 }
 
 const NAV = [
+	["Build"],
 	["#/", "bench", "Workbench"],
 	["#/play", "play", "Playground"],
+	["Measure"],
 	["#/crivo", "crivo", "Crivo"],
 	["#/metrics", "metrics", "Metrics"],
+	["What it knows"],
 	["#/memory", "memory", "Memory"],
 	["#/knowledge", "knowledge", "Knowledge"],
 	["#/models", "model", "Models"],
@@ -40,8 +43,9 @@ function renderNav(hash) {
 	const nav = document.getElementById("nav");
 	nav.innerHTML = "";
 	for (const [href, ic, label] of NAV) {
+		if (!ic) { nav.append(h("div", { class: "grp" }, href)); continue; }
 		const on = href === "#/" ? hash === "#/" || hash.startsWith("#/agent") || hash.startsWith("#/flow") : hash.startsWith(href);
-		nav.append(h("a", { href, class: on ? "on" : "" }, icon(ic), label));
+		nav.append(h("a", { href, class: on ? "on" : "", title: tr(label) }, icon(ic), h("span", {}, label)));
 	}
 }
 
@@ -59,6 +63,7 @@ async function route() {
 		try { await refresh(); } catch (e) { main.append(h("div", { class: "page" }, h("div", { class: "empty" }, "The Studio API is not answering: " + e.message))); return; }
 	}
 	const [, page, a, b] = hash.split("/");
+	document.body.classList.toggle("focus", ["agent", "flow"].includes((page || "").split("?")[0]) || (page === "play" && !!a));
 	const params = new URLSearchParams(hash.split("?")[1] || "");
 	const clean = (s) => (s || "").split("?")[0];
 	let view;
@@ -81,6 +86,7 @@ async function route() {
 }
 
 setLang(lang);
+document.getElementById("brand").prepend(mark());
 window.addEventListener("hashchange", route);
 document.getElementById("menu").addEventListener("click", () => document.getElementById("side").classList.toggle("open"));
 route();

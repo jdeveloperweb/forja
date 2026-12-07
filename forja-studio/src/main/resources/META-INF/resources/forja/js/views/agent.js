@@ -3,7 +3,7 @@
 import { t as tr } from "../i18n.js";
 import { api } from "../api.js";
 import { h, icon, swatch, toast, debounce, fmtBytes } from "../ui.js";
-import { createCanvas, agentLayout } from "../canvas.js";
+import { createCanvas, agentLayout, draggable } from "../canvas.js";
 import { store, refresh } from "../app.js";
 
 const STEPS = [
@@ -45,11 +45,43 @@ const HINTS = {
 	test: "Save, then try it in the Playground: you will see every step light up on this same bench.",
 };
 
+/** The agent loop, in five moves. The Playground lights each one as it happens. */
+export const LOOP = [["recall", "Recall"], ["route", "Route"], ["think", "Think"], ["act", "Act"], ["answer", "Answer"]];
+
+export function loopStrip() {
+	return h("div", { class: "loop", title: "Every answer goes around this loop: recall what it knows, pick a model, think, use tools, answer." },
+		LOOP.map(([k, label]) => h("span", { "data-k": k }, label)));
+}
+
+export const LANGUAGES = [
+	["auto", "Same as the person writing"], ["pt-BR", "Português (Brasil)"], ["en", "English"], ["es", "Español"],
+	["pt-PT", "Português (Portugal)"], ["fr", "Français"], ["de", "Deutsch"], ["it", "Italiano"],
+];
+
+const WHAT = {
+	core: ["The agent", "Its instructions say who it is and what it is for. On every message it goes around the loop: recall, route, think, act, answer."],
+	chat: ["The brain", "Drives the loop: reads the conversation, decides which tool to call, writes the answer. Needs native tool calling."],
+	router: ["The router", "A small, fast model reads each request first and sends only the hard ones up to the reasoning model."],
+	reasoning: ["Reasoning", "A bigger model, used only when the router says the request is hard. Slow, but rarely called."],
+	vision: ["The eyes", "A multimodal model. The brain calls it through lookAtImage when the user sends an image."],
+	embedding: ["Search by meaning", "Turns memories and documents into vectors, so the agent finds them by meaning, not only by words."],
+	memory: ["Memory", "Short-term: the last turns of this conversation. Long-term: facts the agent saves with remember and gets back before answering, even in a new conversation."],
+	tools: ["Hands", "Methods of your Java code, annotated with @Tool. The model decides when to call them; you decide which need your approval."],
+	mcp: ["MCP server", "Any Model Context Protocol server: its tools become this agent's tools. Run it as a command (stdio) or reach it over HTTP."],
+	knowledge: ["Knowledge", "Your documents, cut into chunks. The agent gets searchKnowledge and answers from what it finds."],
+	team: ["A teammate", "Another agent, with its own model and tools. This one writes it a task and gets the answer back: delegation."],
+};
+
+function what(key) {
+	const [title, text] = WHAT[key] || WHAT.core;
+	return h("div", { class: "what" }, h("b", {}, title), text);
+}
+
 function blank(template = "blank") {
 	const t = TEMPLATES[template] || TEMPLATES.blank;
 	const chat = (store.overview.models || []).find((m) => m.capabilities.includes("tools"))?.name || "";
 	return {
-		name: template === "blank" ? "my-agent" : template, description: tr(t.description), instructions: t.instructions,
+		name: template === "blank" ? "my-agent" : template, description: tr(t.description), instructions: t.instructions, language: "auto",
 		models: { chat }, tools: t.tools.filter((x) => store.overview.toolsets.some((s) => s.name === x)),
 		confirm: [], memory: { ...t.memory }, mcp: [], knowledge: [], team: [],
 		options: { temperature: 0.2, contextWindow: 4096, maxSteps: 8 },
@@ -103,8 +135,9 @@ export async function agentView(name, params) {
 	const inspector = h("aside", { class: "inspector" });
 	const canvas = createCanvas({
 		editable: true,
-		hint: "Drag blocks from the left onto the bench",
+		hint: "Drag parts from the left onto the agent",
 		onDrop: (item) => { add(item); },
+		onSocket: (n) => { step = { brain: "brain", memory: "memory", hands: "tools", team: "team" }[n.region]; renderPalette(); renderSteps(); },
 		onSelect: (id) => { selected = id; tab = "settings"; renderInspector(); },
 		onRemove: (id) => remove(id),
 	});
@@ -113,7 +146,7 @@ export async function agentView(name, params) {
 	const el = h("div", { class: "builder" },
 		h("div", { class: "builder-top" },
 			h("a", { class: "btn ghost", href: "#/", title: "Back to the workbench" }, "←"),
-			swatch("agent"), titleEl, dirtyEl, stepsEl,
+			swatch("agent"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Agent"), titleEl), dirtyEl, stepsEl,
 			h("div", { style: { flex: 1 } }),
 			original ? h("button", { class: "btn danger ghost", onclick: del }, icon("trash")) : null,
 			h("button", { class: "btn", onclick: async () => { if (dirty) await save(); location.hash = `#/play/agent/${encodeURIComponent(spec.name)}`; } }, icon("play"), "Test"),
@@ -138,25 +171,26 @@ export async function agentView(name, params) {
 
 	function renderCanvas() {
 		const list = blocks();
-		const lay = agentLayout(list, canvas.el.clientWidth || 900);
-		const nodes = [{ id: "core", core: true, kind: "agent", label: "agent", title: spec.name, x: lay.core.x, y: lay.core.y,
-			body: h("div", {}, spec.description || h("span", { class: "muted" }, "Describe what it does →")) }, ...lay.blocks];
-		canvas.setGraph({ nodes, wires: lay.blocks.map((b) => ({ from: b.id, to: "core" })) });
+		const lay = agentLayout(list, canvas.el.clientWidth || 1000);
+		const lang = LANGUAGES.find(([k]) => k === (spec.language || "auto"));
+		const nodes = [{ id: "core", core: true, kind: "agent", label: !lang || lang[0] === "auto" ? tr("agent · answers in each person's language") : tr(`agent · answers in ${lang[1]}`), title: spec.name, x: lay.core.x, y: lay.core.y,
+			body: h("div", {}, spec.description || "Describe what it does"), extra: loopStrip() }, ...lay.blocks];
+		canvas.setGraph({ nodes, zones: lay.zones, wires: lay.blocks.map((b) => ({ from: b.id, to: "core", dashed: b.socket })) });
 		if (selected) canvas.select(selected);
 	}
 
 	// ---------- palette ----------
 	function item(kind, title, sub, payload, used) {
-		const el = h("div", { class: "pal-item" + (used ? " used" : ""), draggable: "true", title: "Drag onto the bench, or tap to add" },
-			swatch(kind), h("div", { class: "txt" }, h("b", {}, title), sub ? h("small", {}, sub) : null));
-		el.addEventListener("dragstart", (e) => e.dataTransfer.setData("application/x-forja", JSON.stringify(payload)));
+		const el = h("div", { class: "pal-item" + (used ? " used" : ""), title: "Drag onto the agent, or click to add" },
+			swatch(kind), h("div", { class: "txt" }, h("b", {}, title), sub ? h("small", {}, sub) : null), h("span", { class: "grip" }, "⋮⋮"));
+		draggable(el, payload, kind);
 		el.addEventListener("click", () => add(payload));
 		return el;
 	}
 
 	function renderPalette() {
 		palette.innerHTML = "";
-		palette.append(h("div", { class: "eyebrow" }, tr(`Step ${STEPS.findIndex((s) => s[0] === step) + 1} · ${STEPS.find((s) => s[0] === step)[1]}`)), h("p", { class: "hint" }, HINTS[step]));
+		palette.append(h("div", { class: "eyebrow" }, tr(`Step ${STEPS.findIndex((s) => s[0] === step) + 1} of ${STEPS.length}`)), h("div", { class: "lead" }, STEPS.find((s) => s[0] === step)[1]), h("p", { class: "hint" }, HINTS[step]));
 		if (step === "purpose") {
 			for (const [key, t] of Object.entries(TEMPLATES)) {
 				palette.append(h("div", { class: "pal-item", onclick: () => applyTemplate(key) }, swatch("agent"), h("div", { class: "txt" }, h("b", {}, t.label), h("small", {}, tr(t.description) || "Start from nothing"))));
@@ -279,9 +313,11 @@ export async function agentView(name, params) {
 		inspector.innerHTML = "";
 		inspector.append(h("div", { class: "tabs" },
 			h("button", { class: tab === "settings" ? "on" : "", onclick: () => { tab = "settings"; renderInspector(); } }, "Settings"),
-			h("button", { class: tab === "yaml" ? "on" : "", onclick: () => { tab = "yaml"; renderInspector(); } }, "YAML")));
+			h("button", { class: tab === "yaml" ? "on" : "", onclick: () => { tab = "yaml"; renderInspector(); } }, "YAML"),
+			h("button", { class: tab === "export" ? "on" : "", onclick: () => { tab = "export"; renderInspector(); } }, "Take it anywhere")));
 		const body = h("div", { class: "body" });
 		inspector.append(body);
+		if (tab === "export") { renderExport(body); return; }
 		if (tab === "yaml") {
 			const pre = h("pre", { class: "yaml" }, "…");
 			const lines = h("span", { class: "lines" }, "–");
@@ -291,10 +327,14 @@ export async function agentView(name, params) {
 			return;
 		}
 		const [kind, key] = (selected || "core").split(":");
+		body.append(what(kind === "model" ? key : kind === "core" || !selected ? "core" : kind));
 		if (kind === "core" || !selected) {
 			body.append(
 				field("Name", text(spec.name, (v) => { spec.name = v.toLowerCase().replace(/[^a-z0-9-]/g, "-"); })),
 				field("What it does", text(spec.description, (v) => { spec.description = v; })),
+				field("Answers in", h("select", { class: "input", onchange: (e) => { spec.language = e.target.value; changed(); } },
+					LANGUAGES.map(([k, label]) => h("option", { value: k, selected: (spec.language || "auto") === k ? "selected" : null }, label))),
+					"Auto answers each person in the language they write in. Pick one to always answer in it, whatever the instructions are written in."),
 				field("Instructions", h("textarea", { class: "input", rows: 9, oninput: (e) => { spec.instructions = e.target.value; dirty = true; renderTop(); } }, spec.instructions || "")),
 				h("div", { class: "templates" }, Object.entries(TEMPLATES).filter(([k]) => k !== "blank").map(([k, t]) => h("button", { class: "btn", onclick: () => applyTemplate(k) }, t.label))),
 				h("h4", { class: "eyebrow", style: { margin: "18px 0 10px" } }, "Generation"),
@@ -370,13 +410,44 @@ export async function agentView(name, params) {
 		}
 	}
 
+	async function renderExport(body) {
+		if (!original) { body.append(h("p", { class: "muted" }, "Save the agent first.")); return; }
+		const enc = encodeURIComponent(original);
+		const lang = document.documentElement.lang.startsWith("pt") ? "pt" : "en";
+		const base = location.origin + location.pathname.replace(/\/$/, "");
+		const curl = `curl -s ${location.origin}/forja/api/agents/${original}/ask \\\n  -H 'Content-Type: application/json' \\\n  -d '{"text": "${tr("Hi! What can you do?")}", "session": "user-1"}'`;
+		const java = `String answer = forja.run(\n    AgentRunner.Request.agent("${original}", "user-1", text, List.of(), "my-app"),\n    event -> {}, Duration.ofMinutes(3)).output();`;
+		const copy = async (text, label) => { await navigator.clipboard.writeText(text).catch(() => null); toast(tr(`${label} copied`)); };
+		body.append(what("core"));
+		body.firstChild.replaceChildren(h("b", {}, "Take it anywhere"), tr("The agent is a YAML file and a few lines of Java. Download it as a project that runs on its own, call it from any system, or embed it in your code."));
+		body.append(h("div", { class: "ways" },
+			h("a", { class: "way", href: `api/agents/${enc}/export.zip?lang=${lang}`, download: `${original}.zip` }, swatch("data"), h("div", {}, h("b", {}, "Download as a project"), h("small", {}, "Spring Boot + Docker Compose with Ollama, ready to run")), icon("save")),
+			h("button", { class: "way", onclick: () => copy(curl, "curl") }, swatch("mcp"), h("div", {}, h("b", {}, "Call it over HTTP"), h("small", {}, "POST /ask from any language, n8n, a bot…")), icon("clip")),
+			h("button", { class: "way", onclick: () => copy(java, "Java") }, swatch("tools"), h("div", {}, h("b", {}, "Use it in Java"), h("small", {}, "inject AgentRunner and call run")), icon("clip")),
+			h("button", { class: "way", onclick: () => copy(lastYaml || "", "YAML") }, swatch("knowledge"), h("div", {}, h("b", {}, "Share the YAML"), h("small", {}, "paste it into another Forja, or open a pull request")), icon("clip"))));
+		body.append(h("h4", { class: "eyebrow", style: { margin: "4px 0 8px" } }, "What the project contains"));
+		const list = h("div", { class: "files" });
+		const view = h("pre", { class: "yaml" }, "…");
+		body.append(list, view);
+		try {
+			const files = await api.get(`/agents/${enc}/export?lang=${lang}`);
+			const names = Object.keys(files);
+			const show = (n) => { list.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.n === n)); view.textContent = files[n]; };
+			names.forEach((n) => list.append(h("button", { "data-n": n, title: n, onclick: () => show(n) }, icon(n.endsWith(".yaml") ? "agent" : n.endsWith(".java") ? "tools" : "data"), h("span", {}, n.replace("src/main/java/app/", "…/app/").replace("src/main/resources/", "…/resources/")), h("small", {}, tr(`${files[n].split("\n").length} lines`)))));
+			show(names.find((n) => n.startsWith("agents/")) || names[0]);
+			lastYaml = files[`agents/${original}.yaml`];
+		}
+		catch (e) { view.textContent = e.message; }
+	}
+	let lastYaml = "";
+
 	function renderSteps() {
 		stepsEl.innerHTML = "";
 		const done = {
 			purpose: !!spec.instructions, brain: !!spec.models.chat, memory: true, tools: spec.tools.length + spec.mcp.length > 0,
 			knowledge: spec.knowledge.length > 0, team: spec.team.length > 0, test: !dirty && !!original,
 		};
-		STEPS.forEach(([k, label], i) => stepsEl.append(h("button", { class: (k === step ? "on " : "") + (done[k] ? "done" : ""), onclick: () => { step = k; renderPalette(); renderSteps(); } }, h("b", {}, i + 1), label)));
+		STEPS.forEach(([k, label], i) => stepsEl.append(i ? h("i") : "", h("button", { class: (k === step ? "on " : "") + (done[k] ? "done" : ""), onclick: () => { step = k; renderPalette(); renderSteps(); } }, h("b", {}, i + 1), label)));
 	}
 
 	function renderTop() {

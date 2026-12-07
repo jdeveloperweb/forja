@@ -30,6 +30,7 @@ export function traceLine(e, top) {
 	switch (e.type) {
 		case "route": body = [tr(`router ${d.router} said `), h("b", {}, d.decision), tr(` → ${d.model}`), h("small", {}, tr(` (${fmtMs(d.ms)})`))]; kind = "model"; break;
 		case "memory.recalled": body = [tr(`recalled ${d.items?.length || 0} memories`), d.items?.length ? h("pre", {}, d.items.join("\n")) : null]; kind = "memory"; break;
+		case "model.started": if (d.warm !== false) return null; body = [tr(`loading ${d.model} into memory`), h("small", {}, " cold start: Ollama loads the model first")]; kind = "model"; cls = "repair"; break;
 		case "model.completed": body = [tr(`${d.model} answered`), d.toolCalls?.length ? tr(` → ${d.toolCalls.join(", ")}`) : "", h("small", {}, tr(` ${fmtMs(d.ms)} · ${d.promptTokens} in / ${d.completionTokens} out · ${d.tokensPerSecond} tok/s`))]; kind = "model"; break;
 		case "model.failed": body = tr(`model failed: ${d.error}`); cls = "fail"; break;
 		case "model.notools": body = d.message; cls = "repair"; break;
