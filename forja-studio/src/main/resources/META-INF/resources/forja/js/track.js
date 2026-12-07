@@ -4,6 +4,28 @@
 import { t as tr } from "./i18n.js";
 import { h, icon, fmtMs } from "./ui.js";
 
+/** Word by word difference of two texts: [[op, text]] with op "=", "-" or "+"; null if too long. */
+export function wordDiff(a, b) {
+	const x = a.split(/(\s+)/), y = b.split(/(\s+)/);
+	if (x.length * y.length > 400000) return null;
+	const m = x.length, n = y.length;
+	const L = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+	for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+	const out = [];
+	const push = (op, t) => { const last = out[out.length - 1]; if (last && last[0] === op) last[1] += t; else out.push([op, t]); };
+	let i = 0, j = 0;
+	while (i < m && j < n) {
+		if (x[i] === y[j]) { push("=", x[i]); i++; j++; }
+		else if (L[i + 1][j] >= L[i][j + 1]) push("-", x[i++]);
+		else push("+", y[j++]);
+	}
+	while (i < m) push("-", x[i++]);
+	while (j < n) push("+", y[j++]);
+	return out;
+}
+
+const words = (t) => t.split(/\s+/).filter(Boolean).length;
+
 export function createTrack(flow, agents) {
 	const el = h("ol", { class: "track" });
 	const st = new Map();
@@ -37,6 +59,25 @@ export function createTrack(flow, agents) {
 	function feedsOf(s, i) {
 		if (!s.input) return [i === 0 ? "{{input}}" : "{{previous}}"];
 		return [...new Set((s.input.match(/\{\{\s*[\w-]+\s*\}\}/g) || []).map((m) => m.replace(/\s/g, "")))];
+	}
+
+	/**
+	 * When a step reworks the text of the step before it (a reviewer, an editor), shows what it
+	 * really changed, word by word: the model's own account of its edits is not to be trusted.
+	 */
+	function showChanges(x) {
+		const before = [...st.values()].filter((p) => p.i < x.i && p.output).pop();
+		if (!before || x.kind !== "agent") return;
+		const diff = wordDiff(before.output.trim(), x.output.trim());
+		if (!diff) return;
+		const kept = diff.filter(([op]) => op === "=").reduce((n, [, t]) => n + words(t), 0);
+		if (kept < words(before.output) * 0.5) return; // a new text, not an edit of the old one
+		const cut = diff.filter(([op]) => op === "-").reduce((n, [, t]) => n + words(t), 0);
+		const added = diff.filter(([op]) => op === "+").reduce((n, [, t]) => n + words(t), 0);
+		const head = h("div", { class: "changes-head" }, h("b", {}, tr(`changes against ${before.li.querySelector("h3").textContent}`)),
+			cut || added ? h("span", {}, tr(`${cut} words cut · ${added} added`)) : h("span", {}, "no changes"));
+		x.out.replaceChildren(head, h("div", { class: "diff" }, diff.map(([op, t]) => op === "=" ? t : h(op === "-" ? "del" : "ins", {}, t))));
+		x.more.classList.toggle("hidden", x.output.length < 260);
 	}
 
 	function set(id, cls, label) {
@@ -86,9 +127,11 @@ export function createTrack(flow, agents) {
 			x.pin.replaceChildren(icon("approve"));
 			x.time.textContent = fmtMs(Math.max(0, t - x.t0));
 			if (output) {
+				x.output = output;
 				x.out.textContent = output;
 				x.out.classList.remove("hidden");
 				x.more.classList.toggle("hidden", output.length < 260);
+				showChanges(x);
 			}
 		},
 		wait(id, t = 0) {

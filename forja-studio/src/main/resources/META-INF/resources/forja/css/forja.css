@@ -482,3 +482,10 @@ body.focus .nav { display: grid; gap: 4px; }
 	.spark { display: none; }
 	.node, .unit, .pal-item { transition: none; }
 }
+
+/* what a step really changed in the text it got */
+.changes-head { display: flex; gap: 10px; align-items: baseline; font: 500 11px/1.4 var(--mono); color: var(--muted); margin-bottom: 6px; text-transform: none; }
+.changes-head b { color: var(--ink); font-weight: 600; }
+.diff { white-space: pre-wrap; }
+.diff del { color: var(--bad); background: #fdeceb; text-decoration: line-through; text-decoration-thickness: 1px; border-radius: 3px; padding: 0 2px; }
+.diff ins { color: #1d6b3a; background: #e3f5e9; text-decoration: none; border-radius: 3px; padding: 0 2px; }

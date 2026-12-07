@@ -13,6 +13,7 @@ export function setLang(l) {
 }
 
 const PT = {
+	"no changes": "nenhuma mudança",
 	"Loading the history…": "Carregando o histórico…",
 	"Approved.": "Aprovado.",
 	"Stopped here.": "Parou aqui.",
@@ -264,6 +265,8 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^changes against (.+)$/, "mudanças em relação a $1"],
+	[/^(\d+) words cut · (\d+) added$/, "$1 palavras cortadas · $2 acrescentadas"],
 	[/^The last (\d+) runs$/, "As últimas $1 execuções"],
 	[/^This conversation · (\d+) earlier messages$/, "Esta conversa · $1 mensagens anteriores"],
 	[/^first word after (.+)$/, "primeira palavra após $1"],
