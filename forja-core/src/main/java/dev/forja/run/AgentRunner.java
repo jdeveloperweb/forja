@@ -6,6 +6,7 @@ import java.time.ZonedDateTime;
 import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -279,12 +280,19 @@ public class AgentRunner {
 
 		private final Map<String, Long> modelStarted = new ConcurrentHashMap<>();
 
+		/** When each model call wrote its first word: before it, the call waited and read. */
+		private final Map<String, Long> firstWord = new ConcurrentHashMap<>();
+
+		/** Time the models spent writing tokens, without waiting or reading: the honest tok/s. */
+		private long writeMs;
+
 		private final Map<String, Long> toolStarted = new ConcurrentHashMap<>();
 
 		private String topAgent;
 
 		private long ttft;
 
+		/** Wall time of the model calls, waiting included. */
 		private long modelMs;
 
 		private int promptTokens;
@@ -384,7 +392,7 @@ public class AgentRunner {
 			long duration = System.currentTimeMillis() - this.t0;
 			RunStore.RunRecord record = new RunStore.RunRecord(this.runId, this.request.target(),
 					this.request.session(), model, this.request.text(), output, status, this.t0, duration, this.ttft,
-					this.promptTokens, this.completionTokens, this.modelCalls, this.modelMs, this.toolCalls,
+					this.promptTokens, this.completionTokens, this.modelCalls, this.writeMs, this.toolCalls,
 					this.toolErrors, this.repairs, error, this.request.source());
 			Map<String, Object> end = new LinkedHashMap<>();
 			end.put("runId", this.runId);
@@ -399,7 +407,7 @@ public class AgentRunner {
 			end.put("modelCalls", this.modelCalls);
 			end.put("toolCalls", this.toolCalls);
 			end.put("repairs", this.repairs);
-			end.put("tokensPerSecond", this.modelMs == 0 ? 0 : round(this.completionTokens * 1000.0 / this.modelMs));
+			end.put("tokensPerSecond", this.writeMs == 0 ? 0 : round(this.completionTokens * 1000.0 / this.writeMs));
 			emit("", "completed".equals(status) ? "run.completed" : "run.failed", end);
 			try {
 				List<ForjaEvent> kept;
@@ -686,6 +694,17 @@ public class AgentRunner {
 			return out.toString();
 		}
 
+		/** A duration from Ollama's metadata (a Duration, or nanoseconds), in ms; -1 when absent. */
+		private static long millis(Object value) {
+			if (value instanceof java.time.Duration d) {
+				return d.toMillis();
+			}
+			if (value instanceof Number n) {
+				return n.longValue() / 1_000_000;
+			}
+			return -1;
+		}
+
 		private void translate(AgentEvent event) {
 			long now = System.currentTimeMillis();
 			String path = event.path() == null ? "" : event.path();
@@ -693,6 +712,7 @@ public class AgentRunner {
 			switch (event) {
 				case ModelCallStartedEvent e -> {
 					this.modelStarted.put(path, now);
+					this.firstWord.remove(path);
 					String model = this.agentModels.getOrDefault(agent, "");
 					// cold means Ollama must first load it into memory: on a CPU box that is the slow part
 					boolean warm;
@@ -705,6 +725,7 @@ public class AgentRunner {
 					emit(path, "model.started", Map.of("model", model, "warm", warm));
 				}
 				case ModelFrameEvent e when e.frame() instanceof TextDelta delta -> {
+					this.firstWord.putIfAbsent(path, now);
 					if (this.ttft == 0) {
 						this.ttft = now - this.t0;
 					}
@@ -718,8 +739,24 @@ public class AgentRunner {
 							: e.response().getMetadata().getUsage();
 					int in = usage == null || usage.getPromptTokens() == null ? 0 : usage.getPromptTokens();
 					int out = usage == null || usage.getCompletionTokens() == null ? 0 : usage.getCompletionTokens();
+					// Ollama says how long it read the prompt and how long it wrote; the rest of the
+					// wall time was waiting: in its queue behind other requests, or loading the model
+					var meta = e.response() == null ? null : e.response().getMetadata();
+					long readMs = meta == null ? -1 : millis(meta.get("prompt-eval-duration"));
+					long writeMs = meta == null ? -1 : millis(meta.get("eval-duration"));
+					boolean timed = readMs >= 0 && writeMs > 0;
+					long waitMs = timed ? Math.max(0, ms - readMs - writeMs) : -1;
+					Long first = this.firstWord.remove(path);
+					long beforeMs = -1;
+					if (!timed && first != null && now > first) {
+						// streaming hides Ollama's timings: the first word splits waiting and reading from writing
+						beforeMs = first - this.modelStarted.getOrDefault(path, first);
+						writeMs = now - first;
+						timed = true;
+					}
 					synchronized (this) {
 						this.modelMs += ms;
+						this.writeMs += timed ? writeMs : ms;
 						this.modelCalls++;
 						this.promptTokens += in;
 						this.completionTokens += out;
@@ -728,10 +765,24 @@ public class AgentRunner {
 							: e.response().getResult().getOutput().getToolCalls().stream()
 								.map(AssistantMessage.ToolCall::name)
 								.toList();
-					emit(path, "model.completed",
-							Map.of("model", this.agentModels.getOrDefault(agent, ""), "ms", ms, "promptTokens", in,
-									"completionTokens", out, "toolCalls", calls, "tokensPerSecond",
-									ms == 0 ? 0 : round(out * 1000.0 / ms)));
+					Map<String, Object> data = new HashMap<>();
+					data.put("model", this.agentModels.getOrDefault(agent, ""));
+					data.put("ms", ms);
+					data.put("promptTokens", in);
+					data.put("completionTokens", out);
+					data.put("toolCalls", calls);
+					long speedMs = timed ? writeMs : ms;
+					data.put("tokensPerSecond", speedMs == 0 ? 0 : round(out * 1000.0 / speedMs));
+					if (timed && beforeMs >= 0) {
+						data.put("beforeMs", beforeMs);
+						data.put("writeMs", writeMs);
+					}
+					else if (timed) {
+						data.put("waitMs", waitMs);
+						data.put("readMs", readMs);
+						data.put("writeMs", writeMs);
+					}
+					emit(path, "model.completed", data);
 				}
 				case ModelCallFailedEvent e -> emit(path, "model.failed", Map.of("error", message(e.error())));
 				case ToolCallStartedEvent e -> {

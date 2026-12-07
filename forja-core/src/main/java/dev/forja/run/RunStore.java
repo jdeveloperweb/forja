@@ -91,6 +91,7 @@ public class RunStore {
 				rs.getInt("tool_errors"), rs.getInt("repairs"), rs.getString("error"), rs.getString("source"));
 	}
 
+	/** {@code modelMs} is the time the models spent writing tokens, so tokens / modelMs is their real speed. */
 	public record RunRecord(String id, String agent, String session, String model, String input, String output,
 			String status, long startedAt, long durationMs, long ttftMs, int promptTokens, int completionTokens,
 			int modelCalls, long modelMs, int toolCalls, int toolErrors, int repairs, String error, String source) {

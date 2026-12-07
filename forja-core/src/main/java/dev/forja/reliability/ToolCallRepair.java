@@ -42,6 +42,8 @@ public class ToolCallRepair implements ModelCallInterceptor {
 
 	private static final Pattern FENCED = Pattern.compile("```(?:json)?\\s*(\\{.*?\\})\\s*```", Pattern.DOTALL);
 
+	private static final Pattern NAMED = Pattern.compile("\\{\\s*\"(?:name|function)\"");
+
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private static final int RETRIES = 2;
@@ -167,6 +169,15 @@ public class ToolCallRepair implements ModelCallInterceptor {
 		if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
 			candidates.add(trimmed);
 		}
+		// small models also break the tags ("brtc {...}</tool_call>"): take any balanced object
+		// that names a tool, wherever it sits in the text
+		Matcher named = NAMED.matcher(text);
+		while (named.find()) {
+			String object = balanced(text, named.start());
+			if (object != null) {
+				candidates.add(object);
+			}
+		}
 		for (String candidate : candidates) {
 			try {
 				JsonNode node = JSON.readTree(repairArguments(candidate));
@@ -181,6 +192,33 @@ public class ToolCallRepair implements ModelCallInterceptor {
 			}
 			catch (RuntimeException ex) {
 				// not a tool call
+			}
+		}
+		return null;
+	}
+
+	/** The JSON object that starts at {@code start}, braces balanced outside strings; null if it never closes. */
+	static String balanced(String text, int start) {
+		int depth = 0;
+		boolean inString = false;
+		for (int i = start; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (inString) {
+				if (c == '\\') {
+					i++;
+				}
+				else if (c == '"') {
+					inString = false;
+				}
+			}
+			else if (c == '"') {
+				inString = true;
+			}
+			else if (c == '{') {
+				depth++;
+			}
+			else if (c == '}' && --depth == 0) {
+				return text.substring(start, i + 1);
 			}
 		}
 		return null;

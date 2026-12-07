@@ -22,6 +22,26 @@ function short(s, n = 160) {
 	return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+/** Where the time of one model call went: waiting (queue or loading), reading the prompt, writing. */
+function timing(d) {
+	if (d.beforeMs !== undefined) {
+		const all = Math.max(1, d.beforeMs + d.writeMs);
+		return h("div", { class: "timing" },
+			h("div", { class: "tbar" }, h("i", { class: "wait", style: { width: (100 * d.beforeMs / all) + "%" } }), h("i", { class: "write", style: { width: (100 * d.writeMs / all) + "%" } })),
+			h("div", { class: "tlab" },
+				h("span", { class: "wait" }, tr(`first word after ${fmtMs(d.beforeMs)}`), h("small", {}, " queue, loading and reading the prompt")),
+				h("span", { class: "write" }, tr(`wrote ${d.completionTokens} in ${fmtMs(d.writeMs)}`))));
+	}
+	const total = Math.max(1, d.waitMs + d.readMs + d.writeMs);
+	const seg = (ms, cls) => h("i", { class: cls, style: { width: (100 * ms / total) + "%" } });
+	return h("div", { class: "timing" },
+		h("div", { class: "tbar" }, seg(d.waitMs, "wait"), seg(d.readMs, "read"), seg(d.writeMs, "write")),
+		h("div", { class: "tlab" },
+			d.waitMs >= 1000 ? h("span", { class: "wait" }, tr(`waited ${fmtMs(d.waitMs)}`), h("small", {}, " in Ollama's queue or loading the model")) : null,
+			h("span", { class: "read" }, tr(`read ${d.promptTokens} tokens in ${fmtMs(d.readMs)}`)),
+			h("span", { class: "write" }, tr(`wrote ${d.completionTokens} in ${fmtMs(d.writeMs)}`))));
+}
+
 /** One line of the trace, or null for events that are not worth a line. */
 export function traceLine(e, top) {
 	const d = e.data || {};
@@ -31,7 +51,10 @@ export function traceLine(e, top) {
 		case "route": body = [tr(`router ${d.router} said `), h("b", {}, d.decision), tr(` → ${d.model}`), h("small", {}, tr(` (${fmtMs(d.ms)})`))]; kind = "model"; break;
 		case "memory.recalled": body = [tr(`recalled ${d.items?.length || 0} memories`), d.items?.length ? h("pre", {}, d.items.join("\n")) : null]; kind = "memory"; break;
 		case "model.started": if (d.warm !== false) return null; body = [tr(`loading ${d.model} into memory`), h("small", {}, " cold start: Ollama loads the model first")]; kind = "model"; cls = "repair"; break;
-		case "model.completed": body = [tr(`${d.model} answered`), d.toolCalls?.length ? tr(` → ${d.toolCalls.join(", ")}`) : "", h("small", {}, tr(` ${fmtMs(d.ms)} · ${d.promptTokens} in / ${d.completionTokens} out · ${d.tokensPerSecond} tok/s`))]; kind = "model"; break;
+		case "model.completed":
+			body = [tr(`${d.model} answered`), d.toolCalls?.length ? tr(` → ${d.toolCalls.join(", ")}`) : "", h("small", {}, tr(` ${fmtMs(d.ms)} · ${d.promptTokens} in / ${d.completionTokens} out · ${d.tokensPerSecond} tok/s`))];
+			if (d.writeMs !== undefined) body.push(timing(d));
+			kind = "model"; break;
 		case "model.failed": body = tr(`model failed: ${d.error}`); cls = "fail"; break;
 		case "model.notools": body = d.message; cls = "repair"; break;
 		case "tool.started": body = [h("b", {}, d.name), h("small", {}, tr(` ${short(d.arguments, 200)}`))]; kind = blockKind(d.block); break;

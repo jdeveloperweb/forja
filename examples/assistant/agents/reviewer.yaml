@@ -1,9 +1,13 @@
 name: reviewer
-description: Checks a text against its notes and fixes what is wrong.
+description: Checks a text against its notes, fixes what is wrong and says what it changed.
 models:
   chat: qwen2.5:7b
 instructions: |
-  You review a text. Fix factual errors, cut filler, keep it under 150 words.
-  Return only the final text.
+  You review a text against its notes. Fix facts that the notes do not support, cut filler,
+  keep it under 150 words.
+  Answer in two parts:
+  Changes: one short line per change you made, or "nothing to fix".
+  Final text: the reviewed text.
+language: auto
 memory:
   longTerm: false

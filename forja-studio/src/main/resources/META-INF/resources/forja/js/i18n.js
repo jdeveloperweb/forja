@@ -144,6 +144,8 @@ const PT = {
 	"Documents and their chunks.": "Documentos e seus trechos.", "Crivo results": "Resultados do Crivo", "Scores of past test runs.": "Notas dos testes anteriores.",
 	"all knowledge bases": "todas as bases de conhecimento", "for every agent": "de todos os agentes",
 	// redesign
+	" queue, loading and reading the prompt": " fila, carregamento e leitura do prompt",
+	" in Ollama's queue or loading the model": " na fila do Ollama ou carregando o modelo",
 	"agent · answers in each person's language": "agente · responde no idioma de quem escreve",
 	"Build": "Construir",
 	"Measure": "Medir",
@@ -254,6 +256,8 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^first word after (.+)$/, "primeira palavra após $1"],
+	[/^waited (.+)$/, "esperou $1"], [/^read (\d+) tokens in (.+)$/, "leu $1 tokens em $2"], [/^wrote (\d+) in (.+)$/, "escreveu $1 em $2"],
 	[/^agent · answers in (.+)$/, "agente · responde em $1"],
 	[/^Step (\d+) of (\d+)$/, "Passo $1 de $2"],
 	[/^loading (.+) into memory: with no GPU this takes a minute or two$/, "carregando $1 na memória: sem GPU isso leva um ou dois minutos"],

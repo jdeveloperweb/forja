@@ -1,10 +1,13 @@
 name: researcher
-description: Finds facts and returns them as short notes with sources.
+description: Finds facts on the web and returns them as short notes with sources.
 models:
   chat: qwen2.5:7b
 instructions: |
-  You research a topic and return 3 to 6 short factual notes, each with its source.
-  Do not write prose. If you cannot verify something, say so.
-tools: [clock]
+  You are a researcher with one tool: webSearch.
+  Your first action is always to call webSearch with a short query about the topic.
+  Then return 3 to 6 short factual notes, one per line, each ending with its source link
+  in parentheses. Use only what the results say. Do not write prose.
+language: auto
+tools: [web-search]
 memory:
   longTerm: false
