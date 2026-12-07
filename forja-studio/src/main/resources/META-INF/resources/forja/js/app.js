@@ -1,4 +1,5 @@
 // Forja Studio: shell, routing and shared state.
+import { t as tr, lang, setLang, LANGS } from "./i18n.js";
 import { api } from "./api.js";
 import { h, icon } from "./ui.js";
 import { homeView } from "./views/home.js";
@@ -14,8 +15,13 @@ export async function refresh() {
 	const s = document.getElementById("status");
 	const up = store.overview.ollama.reachable;
 	s.innerHTML = "";
-	s.append(h("span", { class: "dot " + (up ? "ok" : "bad") }), up ? `Ollama · ${store.overview.models.length} models` : "Ollama unreachable",
-		h("div", { class: "small", style: { marginTop: "4px", opacity: .7 } }, store.overview.ollama.url));
+	s.append(h("span", { class: "dot " + (up ? "ok" : "bad") }), up ? tr(`Ollama · ${store.overview.models.length} models`) : tr("Ollama unreachable"),
+		h("div", { class: "small", style: { marginTop: "4px", opacity: .7 } }, store.overview.ollama.url),
+		h("div", { class: "ver" }, h("b", {}, "Forja 0.1"), " · Apache-2.0",
+			h("span", { class: "langs" }, Object.entries(LANGS).map(([code, label]) => h("button", {
+				class: code === lang ? "on" : "", title: code === "pt" ? "Português (Brasil)" : "English",
+				onclick: () => { setLang(code); location.reload(); },
+			}, label)))));
 	return store.overview;
 }
 
@@ -74,6 +80,7 @@ async function route() {
 	cleanup = v.cleanup || null;
 }
 
+setLang(lang);
 window.addEventListener("hashchange", route);
 document.getElementById("menu").addEventListener("click", () => document.getElementById("side").classList.toggle("open"));
 route();

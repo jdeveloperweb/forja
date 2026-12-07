@@ -1,3 +1,5 @@
+import { tExact } from "./i18n.js";
+
 // Tiny DOM helpers and the icon set (stroke icons, 24px grid).
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);
@@ -7,11 +9,11 @@ export function h(tag, attrs = {}, ...children) {
 		else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
 		else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
 		else if (k === "html") el.innerHTML = v;
-		else el.setAttribute(k, v === true ? "" : v);
+		else el.setAttribute(k, v === true ? "" : (k === "placeholder" || k === "title" || k === "aria-label") ? tExact(v) : v);
 	}
 	for (const c of children.flat(Infinity)) {
 		if (c === undefined || c === null || c === false) continue;
-		el.append(c instanceof Node ? c : document.createTextNode(String(c)));
+		el.append(c instanceof Node ? c : document.createTextNode(typeof c === "string" ? tExact(c) : String(c)));
 	}
 	return el;
 }
@@ -48,7 +50,7 @@ const P = {
 
 export function icon(name) {
 	const span = document.createElement("span");
-	span.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[name] || P.spark}</svg>`;
+	span.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[name] || P.spark}</svg>`;
 	return span.firstChild;
 }
 

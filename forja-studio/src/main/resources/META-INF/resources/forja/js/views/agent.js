@@ -1,5 +1,6 @@
 // The agent builder: pick a purpose, then drag a brain, memory, tools, knowledge and teammates
 // onto the agent, step by step. The YAML on the right is the whole agent.
+import { t as tr } from "../i18n.js";
 import { api } from "../api.js";
 import { h, icon, swatch, toast, debounce, fmtBytes } from "../ui.js";
 import { createCanvas, agentLayout } from "../canvas.js";
@@ -48,7 +49,7 @@ function blank(template = "blank") {
 	const t = TEMPLATES[template] || TEMPLATES.blank;
 	const chat = (store.overview.models || []).find((m) => m.capabilities.includes("tools"))?.name || "";
 	return {
-		name: template === "blank" ? "my-agent" : template, description: t.description, instructions: t.instructions,
+		name: template === "blank" ? "my-agent" : template, description: tr(t.description), instructions: t.instructions,
 		models: { chat }, tools: t.tools.filter((x) => store.overview.toolsets.some((s) => s.name === x)),
 		confirm: [], memory: { ...t.memory }, mcp: [], knowledge: [], team: [],
 		options: { temperature: 0.2, contextWindow: 4096, maxSteps: 8 },
@@ -67,8 +68,8 @@ export function agentBlocks(spec, o) {
 				...(info?.capabilities || []).filter((c) => c !== "completion").map((c) => h("span", { class: "chip" }, c)),
 				!info ? h("span", { class: "chip", style: { color: "var(--bad)" } }, "not installed") : null) });
 	}
-	list.push({ id: "memory:short", kind: "memory", label: "short-term memory", title: `last ${spec.memory.turns} turns`, body: "The conversation, compacted to a window." });
-	if (spec.memory.longTerm) list.push({ id: "memory:long", kind: "memory", label: "long-term memory", title: `recall ${spec.memory.recall}`, body: "remember · recall" });
+	list.push({ id: "memory:short", kind: "memory", label: "short-term memory", title: tr(`last ${spec.memory.turns} turns`), body: "The conversation, compacted to a window." });
+	if (spec.memory.longTerm) list.push({ id: "memory:long", kind: "memory", label: "long-term memory", title: tr(`recall ${spec.memory.recall}`), body: "remember · recall" });
 	for (const t of spec.tools) {
 		const ts = o.toolsets.find((x) => x.name === t);
 		list.push({ id: "tools:" + t, kind: "tools", label: "toolset", title: t,
@@ -155,10 +156,10 @@ export async function agentView(name, params) {
 
 	function renderPalette() {
 		palette.innerHTML = "";
-		palette.append(h("div", { class: "eyebrow" }, `Step ${STEPS.findIndex((s) => s[0] === step) + 1} · ${STEPS.find((s) => s[0] === step)[1]}`), h("p", { class: "hint" }, HINTS[step]));
+		palette.append(h("div", { class: "eyebrow" }, tr(`Step ${STEPS.findIndex((s) => s[0] === step) + 1} · ${STEPS.find((s) => s[0] === step)[1]}`)), h("p", { class: "hint" }, HINTS[step]));
 		if (step === "purpose") {
 			for (const [key, t] of Object.entries(TEMPLATES)) {
-				palette.append(h("div", { class: "pal-item", onclick: () => applyTemplate(key) }, swatch("agent"), h("div", { class: "txt" }, h("b", {}, t.label), h("small", {}, t.description || "Start from nothing"))));
+				palette.append(h("div", { class: "pal-item", onclick: () => applyTemplate(key) }, swatch("agent"), h("div", { class: "txt" }, h("b", {}, t.label), h("small", {}, tr(t.description) || "Start from nothing"))));
 			}
 		}
 		if (step === "brain") {
@@ -168,7 +169,7 @@ export async function agentView(name, params) {
 			for (const m of models) {
 				const caps = m.capabilities.filter((c) => c !== "completion");
 				palette.append(item(caps.includes("vision") && !caps.includes("tools") ? "vision" : "model", m.name,
-					`${m.parameters || ""} · ${fmtBytes(m.size)} · ${caps.join(", ") || "chat only"}${m.loaded ? " · loaded" : ""}`,
+					tr(`${m.parameters || ""} · ${fmtBytes(m.size)} · ${caps.join(", ") || "chat only"}${m.loaded ? " · loaded" : ""}`),
 					{ type: "model", name: m.name, caps }, Object.values(spec.models).includes(m.name)));
 			}
 		}
@@ -184,7 +185,7 @@ export async function agentView(name, params) {
 		}
 		if (step === "knowledge") {
 			if (!o.knowledge.length) palette.append(h("p", { class: "hint" }, "No knowledge base yet."));
-			for (const k of o.knowledge) palette.append(item("knowledge", k.name, `${k.documents} docs · ${k.chunks} chunks`, { type: "knowledge", name: k.name }, spec.knowledge.includes(k.name)));
+			for (const k of o.knowledge) palette.append(item("knowledge", k.name, tr(`${k.documents} docs · ${k.chunks} chunks`), { type: "knowledge", name: k.name }, spec.knowledge.includes(k.name)));
 			palette.append(h("a", { class: "btn", href: "#/knowledge", style: { marginTop: "6px" } }, icon("plus"), "Create a base"));
 		}
 		if (step === "team") {
@@ -199,11 +200,19 @@ export async function agentView(name, params) {
 	}
 
 	function applyTemplate(key) {
-		const t = blank(key);
-		spec = { ...t, name: original ? spec.name : t.name, models: Object.keys(spec.models).length && spec.models.chat ? spec.models : t.models };
+		const tpl = blank(key);
+		if (original) {
+			// an agent that exists keeps its tools, memory and team: a template only rewrites its instructions
+			if (!confirm(tr("Replace the instructions of this agent with the template? Its tools, memory and team stay."))) return;
+			spec.instructions = tpl.instructions;
+			if (!spec.description) spec.description = tpl.description;
+		}
+		else {
+			spec = { ...tpl, models: spec.models.chat ? spec.models : tpl.models };
+		}
 		normalize(spec);
 		changed();
-		toast(`${TEMPLATES[key].label} applied`);
+		toast(tr(`${TEMPLATES[key].label} applied`));
 	}
 
 	function add(p) {
@@ -213,7 +222,7 @@ export async function agentView(name, params) {
 					: !spec.models.chat ? "chat" : !spec.models.router ? "router" : !spec.models.reasoning ? "reasoning" : "chat";
 			spec.models[role] = p.name;
 			selected = "model:" + role;
-			toast(`${p.name} → ${role}`);
+			toast(tr(`${p.name} → ${role}`));
 		}
 		if (p.type === "memory") { spec.memory.longTerm = true; if (!spec.memory.recall) spec.memory.recall = 3; selected = "memory:long"; }
 		if (p.type === "tools" && !spec.tools.includes(p.name)) { spec.tools.push(p.name); selected = "tools:" + p.name; }
@@ -277,7 +286,7 @@ export async function agentView(name, params) {
 			const pre = h("pre", { class: "yaml" }, "…");
 			const lines = h("span", { class: "lines" }, "–");
 			body.append(h("div", { class: "row", style: { alignItems: "baseline", marginBottom: "10px" } }, lines, h("span", { class: "muted" }, "lines: that is the whole agent.")), pre,
-				h("p", { class: "muted small" }, `Saved as agents/${spec.name}.yaml. Commit it, review it, share it.`));
+				h("p", { class: "muted small" }, tr(`Saved as agents/${spec.name}.yaml. Commit it, review it, share it.`)));
 			preview(pre, lines);
 			return;
 		}
@@ -308,7 +317,7 @@ export async function agentView(name, params) {
 					vision: "The agent's eyes: it does not need tools, the chat model calls it through lookAtImage.",
 					embedding: "Turns memories and documents into vectors for search by meaning.",
 				}[key]),
-				info && key === "chat" && !info.capabilities.includes("tools") ? h("p", { class: "lesson" }, `${info.name} has no native tool calling: as the brain, it will run as a plain chat model.`) : null,
+				info && key === "chat" && !info.capabilities.includes("tools") ? h("p", { class: "lesson" }, tr(`${info.name} has no native tool calling: as the brain, it will run as a plain chat model.`)) : null,
 				h("button", { class: "btn danger", onclick: () => remove(selected) }, icon("trash"), "Remove"));
 		}
 		else if (kind === "memory") {
@@ -316,7 +325,7 @@ export async function agentView(name, params) {
 			if (key === "long" || spec.memory.longTerm) {
 				body.append(h("label", { class: "toggle field" }, h("input", { type: "checkbox", checked: spec.memory.longTerm ? "checked" : null, onchange: (e) => { spec.memory.longTerm = e.target.checked; changed(); } }), "Long-term memory"),
 					field("Facts recalled before each answer", text(spec.memory.recall, (v) => { spec.memory.recall = parseInt(v) || 0; }, { type: "number", min: "0", max: "10" })),
-					h("p", { class: "muted small" }, `Search uses ${o.embeddingModel || "word matching"}${o.embeddingModel && !o.models.some((m) => m.name.startsWith(o.embeddingModel)) ? " (not installed: word matching for now)" : ""}.`),
+					h("p", { class: "muted small" }, tr(`Search uses ${o.embeddingModel || "word matching"}${o.embeddingModel && !o.models.some((m) => m.name.startsWith(o.embeddingModel)) ? " (not installed: word matching for now)" : ""}.`)),
 					original ? h("a", { class: "btn", href: `#/memory/${encodeURIComponent(spec.name)}` }, icon("memory"), "See what it remembers") : null);
 			}
 		}
@@ -349,13 +358,13 @@ export async function agentView(name, params) {
 		}
 		else if (kind === "knowledge") {
 			const k = o.knowledge.find((x) => x.name === key);
-			body.append(h("p", {}, k ? `${k.documents} documents · ${k.chunks} chunks` : "This base is empty."), h("p", { class: "muted small" }, "The agent gets searchKnowledge and decides when to use it."),
+			body.append(h("p", {}, k ? tr(`${k.documents} documents · ${k.chunks} chunks`) : "This base is empty."), h("p", { class: "muted small" }, "The agent gets searchKnowledge and decides when to use it."),
 				h("a", { class: "btn", href: `#/knowledge/${encodeURIComponent(key)}` }, icon("knowledge"), "Open the base"), " ",
 				h("button", { class: "btn danger", onclick: () => remove(selected) }, icon("trash"), "Remove"));
 		}
 		else if (kind === "team") {
 			const a = o.agents.find((x) => x.name === key);
-			body.append(h("p", {}, a?.description || ""), h("p", { class: "muted small" }, `Becomes a tool named "${key}": this agent writes it a task, and gets its answer back. The teammate runs with its own model (${a?.models.chat || "?"}) and tools, in a conversation of its own.`),
+			body.append(h("p", {}, a?.description || ""), h("p", { class: "muted small" }, tr(`Becomes a tool named "${key}": this agent writes it a task, and gets its answer back. The teammate runs with its own model (${a?.models.chat || "?"}) and tools, in a conversation of its own.`)),
 				h("a", { class: "btn", href: `#/agent/${encodeURIComponent(key)}` }, icon("agent"), "Open teammate"), " ",
 				h("button", { class: "btn danger", onclick: () => remove(selected) }, icon("trash"), "Remove"));
 		}
@@ -372,7 +381,7 @@ export async function agentView(name, params) {
 
 	function renderTop() {
 		titleEl.textContent = spec.name;
-		dirtyEl.textContent = dirty ? "unsaved" : "saved";
+		dirtyEl.textContent = tr(dirty ? "unsaved" : "saved");
 		dirtyEl.className = "badge" + (dirty ? " loaded" : "");
 	}
 
@@ -401,7 +410,7 @@ export async function agentView(name, params) {
 	}
 
 	async function del() {
-		if (!confirm(`Delete the agent ${original}?`)) return;
+		if (!confirm(tr(`Delete the agent ${original}?`))) return;
 		await api.del(`/agents/${encodeURIComponent(original)}`);
 		await refresh();
 		location.hash = "#/";

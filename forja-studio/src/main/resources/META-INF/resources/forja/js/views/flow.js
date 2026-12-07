@@ -1,4 +1,5 @@
 // The flow builder: drag agents onto the bench, wire them in order, put yourself in the loop.
+import { t as tr } from "../i18n.js";
 import { api } from "../api.js";
 import { h, icon, swatch, toast, debounce } from "../ui.js";
 import { createCanvas } from "../canvas.js";
@@ -15,7 +16,7 @@ export function flowNodes(flow, agents, opts = {}) {
 					...(a?.team || []).map((t) => h("span", { class: "chip", style: { color: "var(--c-team)" } }, t)));
 		return {
 			id: s.id, kind, movable: opts.editable, ports: { in: i > 0, out: opts.editable || i < flow.steps.length - 1 },
-			label: kind === "approve" ? "you approve" : kind === "parallel" ? "side by side" : `step ${i + 1} · ${s.agent}`,
+			label: kind === "approve" ? "you approve" : kind === "parallel" ? "side by side" : tr(`step ${i + 1} · ${s.agent}`),
 			title: kind === "agent" ? s.id : s.id, x: s.x ?? 60 + i * 250, y: s.y ?? 150, body,
 		};
 	});
@@ -61,7 +62,7 @@ export async function flowView(name) {
 
 	function uniqueId(base) {
 		let id = base.toLowerCase().replace(/[^a-z0-9-]/g, "-"), n = 2;
-		while (flow.steps.some((s) => s.id === id)) id = `${base}-${n++}`;
+		while (flow.steps.some((s) => s.id === id)) id = tr(`${base}-${n++}`);
 		return id;
 	}
 
@@ -89,7 +90,7 @@ export async function flowView(name) {
 		rest.splice(at + 1, 0, moving);
 		flow.steps = rest;
 		changed();
-		toast(`${to} now runs after ${from}`);
+		toast(tr(`${to} now runs after ${from}`));
 	}
 
 	function renderPalette() {
@@ -130,7 +131,7 @@ export async function flowView(name) {
 		if (!s) {
 			body.append(field("Name", h("input", { class: "input", value: flow.name, oninput: set((v) => { flow.name = v.toLowerCase().replace(/[^a-z0-9-]/g, "-"); titleEl.textContent = flow.name; }) })),
 				field("What it does", h("input", { class: "input", value: flow.description || "", oninput: set((v) => { flow.description = v; }) })),
-				h("p", { class: "muted small" }, `${flow.steps.length} steps. Click a step to edit it.`));
+				h("p", { class: "muted small" }, tr(`${flow.steps.length} steps. Click a step to edit it.`)));
 			return;
 		}
 		body.append(field("Step id", h("input", { class: "input", value: s.id, onchange: (e) => { const v = e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "-"); s.id = v; selected = v; changed(); } })));
@@ -150,14 +151,14 @@ export async function flowView(name) {
 			const ta = h("textarea", { class: "input", rows: 7, placeholder: "Empty: the previous answer goes in as is.", oninput: set((v) => { s.input = v; }) }, s.input || "");
 			const ids = ["input", "previous", ...flow.steps.slice(0, flow.steps.indexOf(s)).map((x) => x.id)];
 			body.append(field("What this step receives", ta),
-				h("div", { class: "templates" }, ids.map((id) => h("button", { class: "btn", onclick: () => { ta.value += `{{${id}}}`; s.input = ta.value; dirty = true; renderTop(); } }, `{{${id}}}`))));
+				h("div", { class: "templates" }, ids.map((id) => h("button", { class: "btn", onclick: () => { ta.value += tr(`{{${id}}}`); s.input = ta.value; dirty = true; renderTop(); } }, tr(`{{${id}}}`)))));
 		}
 		body.append(h("button", { class: "btn danger", style: { marginTop: "12px" }, onclick: () => { flow.steps = flow.steps.filter((x) => x !== s); selected = null; changed(); } }, icon("trash"), "Remove step"));
 	}
 
 	function renderTop() {
 		titleEl.textContent = flow.name;
-		dirtyEl.textContent = dirty ? "unsaved" : "saved";
+		dirtyEl.textContent = tr(dirty ? "unsaved" : "saved");
 		dirtyEl.className = "badge" + (dirty ? " loaded" : "");
 	}
 
@@ -185,7 +186,7 @@ export async function flowView(name) {
 	}
 
 	async function del() {
-		if (!confirm(`Delete the flow ${original}?`)) return;
+		if (!confirm(tr(`Delete the flow ${original}?`))) return;
 		await api.del(`/flows/${encodeURIComponent(original)}`);
 		location.hash = "#/";
 	}

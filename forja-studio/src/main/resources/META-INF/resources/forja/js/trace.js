@@ -1,4 +1,5 @@
 // The x-ray of a run: every step, who did it, how long it took, and what got repaired.
+import { t as tr } from "./i18n.js";
 import { h, icon, fmtMs, COLORS } from "./ui.js";
 
 const ICON = {
@@ -24,25 +25,25 @@ function short(s, n = 160) {
 /** One line of the trace, or null for events that are not worth a line. */
 export function traceLine(e, top) {
 	const d = e.data || {};
-	const who = d.agent && d.agent !== top ? h("small", {}, `${d.agent} · `) : null;
+	const who = d.agent && d.agent !== top ? h("small", {}, tr(`${d.agent} · `)) : null;
 	let body, kind = "model", cls = "";
 	switch (e.type) {
-		case "route": body = [`router ${d.router} said `, h("b", {}, d.decision), ` → ${d.model}`, h("small", {}, ` (${fmtMs(d.ms)})`)]; kind = "model"; break;
-		case "memory.recalled": body = [`recalled ${d.items?.length || 0} memories`, d.items?.length ? h("pre", {}, d.items.join("\n")) : null]; kind = "memory"; break;
-		case "model.completed": body = [`${d.model} answered`, d.toolCalls?.length ? ` → ${d.toolCalls.join(", ")}` : "", h("small", {}, ` ${fmtMs(d.ms)} · ${d.promptTokens} in / ${d.completionTokens} out · ${d.tokensPerSecond} tok/s`)]; kind = "model"; break;
-		case "model.failed": body = `model failed: ${d.error}`; cls = "fail"; break;
+		case "route": body = [tr(`router ${d.router} said `), h("b", {}, d.decision), tr(` → ${d.model}`), h("small", {}, tr(` (${fmtMs(d.ms)})`))]; kind = "model"; break;
+		case "memory.recalled": body = [tr(`recalled ${d.items?.length || 0} memories`), d.items?.length ? h("pre", {}, d.items.join("\n")) : null]; kind = "memory"; break;
+		case "model.completed": body = [tr(`${d.model} answered`), d.toolCalls?.length ? tr(` → ${d.toolCalls.join(", ")}`) : "", h("small", {}, tr(` ${fmtMs(d.ms)} · ${d.promptTokens} in / ${d.completionTokens} out · ${d.tokensPerSecond} tok/s`))]; kind = "model"; break;
+		case "model.failed": body = tr(`model failed: ${d.error}`); cls = "fail"; break;
 		case "model.notools": body = d.message; cls = "repair"; break;
-		case "tool.started": body = [h("b", {}, d.name), h("small", {}, ` ${short(d.arguments, 200)}`)]; kind = blockKind(d.block); break;
-		case "tool.completed": body = [`${d.name} → `, h("small", {}, fmtMs(d.ms)), h("pre", {}, short(d.result, 600))]; kind = blockKind(d.block); break;
-		case "tool.failed": body = `${d.name} failed: ${d.error}`; kind = "tools"; cls = "fail"; break;
+		case "tool.started": body = [h("b", {}, d.name), h("small", {}, tr(` ${short(d.arguments, 200)}`))]; kind = blockKind(d.block); break;
+		case "tool.completed": body = [tr(`${d.name} → `), h("small", {}, fmtMs(d.ms)), h("pre", {}, short(d.result, 600))]; kind = blockKind(d.block); break;
+		case "tool.failed": body = tr(`${d.name} failed: ${d.error}`); kind = "tools"; cls = "fail"; break;
 		case "repair": body = [h("b", {}, "repaired "), d.detail]; kind = "tools"; cls = "repair"; break;
-		case "confirm.required": body = [h("b", {}, "waiting for your approval: "), `${d.tool} ${short(d.arguments, 200)}`]; kind = "approve"; cls = "repair"; break;
+		case "confirm.required": body = [h("b", {}, "waiting for your approval: "), tr(`${d.tool} ${short(d.arguments, 200)}`)]; kind = "approve"; cls = "repair"; break;
 		case "approve.required": body = [h("b", {}, "waiting for your approval at "), d.step]; kind = "approve"; cls = "repair"; break;
-		case "approve.answered": body = `${d.approved ? "approved" : "rejected"} ${d.comment ? "· " + d.comment : ""}`; kind = "approve"; break;
-		case "step.started": body = [h("b", {}, `step ${d.step}`), ` → ${d.agent}`]; kind = "agent"; break;
-		case "step.completed": body = [`step ${d.step} done`, h("pre", {}, short(d.output, 400))]; kind = "agent"; break;
-		case "mcp.error": body = `MCP ${d.server} unavailable: ${d.error}`; kind = "mcp"; cls = "fail"; break;
-		case "run.failed": body = `run failed: ${d.error}`; cls = "fail"; break;
+		case "approve.answered": body = tr(`${d.approved ? "approved" : "rejected"} ${d.comment ? "· " + d.comment : ""}`); kind = "approve"; break;
+		case "step.started": body = [h("b", {}, tr(`step ${d.step}`)), tr(` → ${d.agent}`)]; kind = "agent"; break;
+		case "step.completed": body = [tr(`step ${d.step} done`), h("pre", {}, short(d.output, 400))]; kind = "agent"; break;
+		case "mcp.error": body = tr(`MCP ${d.server} unavailable: ${d.error}`); kind = "mcp"; cls = "fail"; break;
+		case "run.failed": body = tr(`run failed: ${d.error}`); cls = "fail"; break;
 		default: return null;
 	}
 	const i = h("span", { class: "i", style: { color: COLORS[kind] || "var(--ink)" } }, icon(ICON[e.type] || "spark"));

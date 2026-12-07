@@ -83,6 +83,18 @@ textarea.input { resize: vertical; min-height: 90px; font-family: var(--mono); f
 .badge.loaded { color: var(--ember); border-color: var(--ember-soft); background: #fff5ef; }
 .card { background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: var(--shadow); }
 .pad { padding: 16px; }
+.ic { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: #fff; flex: none; }
+.ic svg { width: 17px; height: 17px; }
+.tile .row { gap: 10px; }
+a.btn { text-decoration: none; }
+.tile.new > svg { width: 22px; height: 22px; }
+.tile .go { margin-top: auto; display: flex; justify-content: space-between; align-items: center; font: 600 12px/1 var(--mono); color: var(--muted); padding-top: 10px; border-top: 1px solid var(--line-2); }
+.tile:hover .go { color: var(--ember); }
+.side .foot .ver { display: block; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .08); color: #6f7882; }
+.langs { float: right; display: inline-flex; border: 1px solid rgba(255, 255, 255, .14); border-radius: 6px; overflow: hidden; }
+.langs button { background: none; border: 0; color: #8b949e; font: 600 11px/1 var(--mono); padding: 4px 7px; cursor: pointer; }
+.langs button.on { background: #2a3038; color: #fff; }
+.side .foot .ver b { color: #c9d0d7; font-weight: 600; }
 .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
 .tile { padding: 16px; display: flex; flex-direction: column; gap: 10px; cursor: pointer; text-decoration: none; min-height: 150px; transition: transform .12s, border-color .12s; }
 .tile:hover { transform: translateY(-2px); border-color: var(--muted); }

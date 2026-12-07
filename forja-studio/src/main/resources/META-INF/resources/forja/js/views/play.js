@@ -1,4 +1,5 @@
 // The playground: talk to an agent or run a flow, and watch the bench light up as it works.
+import { t as tr } from "../i18n.js";
 import { api, stream } from "../api.js";
 import { h, icon, swatch, toast, fmtMs } from "../ui.js";
 import { createCanvas, agentLayout } from "../canvas.js";
@@ -56,12 +57,12 @@ export async function playView(kind, name) {
 	// ---------- the conversation ----------
 	const msgs = h("div", { class: "msgs" },
 		h("div", { class: "muted small", style: { textAlign: "center", margin: "auto 0" } },
-			isFlow ? `Send a topic: it goes through ${spec.steps.length} steps.` : "Say something. Every step it takes shows up here and lights up on the bench."));
-	const input = h("textarea", { class: "input", rows: 1, placeholder: isFlow ? "What should the flow work on?" : `Message ${spec.name}…` });
+			isFlow ? tr(`Send a topic: it goes through ${spec.steps.length} steps.`) : "Say something. Every step it takes shows up here and lights up on the bench."));
+	const input = h("textarea", { class: "input", rows: 1, placeholder: isFlow ? "What should the flow work on?" : tr(`Message ${spec.name}…`) });
 	const thumbs = h("div", { class: "thumbs" });
 	const sendBtn = h("button", { class: "btn primary", title: "Send (Enter)" }, icon("send"));
 	const file = h("input", { type: "file", accept: "image/*", multiple: true });
-	const attach = !isFlow ? h("label", { class: "btn attach", title: spec.models.vision ? `Attach an image (${spec.models.vision} looks at it)` : "Attach an image (add a vision model to the agent to use it)" }, icon("clip"), file) : null;
+	const attach = !isFlow ? h("label", { class: "btn attach", title: spec.models.vision ? tr(`Attach an image (${spec.models.vision} looks at it)`) : "Attach an image (add a vision model to the agent to use it)" }, icon("clip"), file) : null;
 
 	const header = h("header", {},
 		h("a", { class: "btn ghost", href: "#/play" }, "←"),
@@ -128,7 +129,7 @@ export async function playView(kind, name) {
 		sendBtn.replaceChildren(icon("stop"));
 		sendBtn.classList.add("hot");
 		const t0 = performance.now();
-		const tick = setInterval(() => { liveEl.textContent = "● " + fmtMs(performance.now() - t0); }, 200);
+		const tick = setInterval(() => { liveEl.textContent = tr("● ") + fmtMs(performance.now() - t0); }, 200);
 		timers.push(tick);
 
 		let draft = "";
@@ -151,7 +152,7 @@ export async function playView(kind, name) {
 			if (line) { traceBox.append(line); scroll(); }
 			const sub = !isFlow && d.agent && d.agent !== spec.name; // a teammate is working
 			switch (e.type) {
-				case "run.started": running.runId = d.runId; statusEl.textContent = "running"; break;
+				case "run.started": running.runId = d.runId; statusEl.textContent = tr("running"); break;
 				case "route": {
 					const role = Object.entries(spec.models || {}).find(([, m]) => m === d.model)?.[0];
 					if (role) modelBlock = "model:" + role;
@@ -162,7 +163,7 @@ export async function playView(kind, name) {
 				case "memory.recalled": heatBlock("memory", "done"); break;
 				case "model.started":
 					draft = "";
-					statusEl.textContent = `${d.model || "model"} thinking`;
+					statusEl.textContent = tr(`${d.model || "model"} thinking`);
 					if (isFlow) break;
 					if (sub) { heatBlock("team:" + d.agent, "hot"); break; }
 					canvas.heat("core", "hot");
@@ -176,7 +177,7 @@ export async function playView(kind, name) {
 					if (!sub) { answer.textContent = draft; answer.classList.remove("thinking"); scroll(); }
 					break;
 				case "tool.started":
-					statusEl.textContent = `using ${d.name}`;
+					statusEl.textContent = tr(`using ${d.name}`);
 					toolBlock.set(d.name, d.block);
 					if (!isFlow) heatBlock(d.block, "hot");
 					break;
@@ -189,8 +190,8 @@ export async function playView(kind, name) {
 					canvas.heat(d.step, "hot");
 					canvas.center(d.step);
 					lastStep = d.step;
-					statusEl.textContent = `step ${d.step}`;
-					answer.textContent = `${d.agent} is working on ${d.step}…`;
+					statusEl.textContent = tr(`step ${d.step}`);
+					answer.textContent = tr(`${d.agent} is working on ${d.step}…`);
 					answer.classList.add("thinking");
 					break;
 				}
@@ -209,11 +210,11 @@ export async function playView(kind, name) {
 					if (!isFlow) canvas.heat("core", e.type === "run.completed" ? "done" : "failed");
 					if (lastStep && e.type === "run.failed") canvas.heat(lastStep, "failed");
 					answer.classList.remove("thinking");
-					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error || "The run failed."; }
-					else answer.textContent = d.output || draft || "(no answer)";
+					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error || tr("The run failed."); }
+					else answer.textContent = d.output || draft || tr("(no answer)");
 					bot.append(metaLine(d));
 					details.open = false;
-					details.querySelector("summary").textContent = `${traceBox.children.length} steps · ${fmtMs(d.durationMs)}`;
+					details.querySelector("summary").textContent = tr(`${traceBox.children.length} steps · ${fmtMs(d.durationMs)}`);
 					break;
 			}
 		};
@@ -226,13 +227,13 @@ export async function playView(kind, name) {
 			if (!finished) {
 				answer.classList.remove("thinking");
 				answer.classList.add("failed");
-				answer.textContent = err.name === "AbortError" ? "Stopped." : err.message;
+				answer.textContent = err.name === "AbortError" ? tr("Stopped.") : err.message;
 			}
 		}
 		finally {
 			clearInterval(tick);
-			liveEl.textContent = "";
-			statusEl.textContent = "idle";
+			liveEl.textContent = tr("");
+			statusEl.textContent = tr("idle");
 			running = null;
 			sendBtn.replaceChildren(icon("send"));
 			sendBtn.classList.remove("hot");
@@ -242,7 +243,7 @@ export async function playView(kind, name) {
 
 	function confirmCard(d) {
 		const card = h("div", { class: "ask" },
-			h("div", { class: "q" }, `${d.agent || spec.name} wants to run ${d.tool}`),
+			h("div", { class: "q" }, tr(`${d.agent || spec.name} wants to run ${d.tool}`)),
 			h("pre", {}, pretty(d.arguments)));
 		const answer = async (approved) => {
 			card.querySelectorAll("button").forEach((b) => (b.disabled = true));
@@ -285,15 +286,23 @@ function pretty(args) {
 }
 
 function picker(o) {
-	const tile = (kind, name, sub, chips) => h("a", { class: "tile", href: `#/play/${kind}/${encodeURIComponent(name)}` },
+	const chip = (text, color) => h("span", { class: "chip", style: { color } }, h("i"), text);
+	const tile = (kind, name, sub, chips, go) => h("a", { class: "card tile", href: `#/play/${kind}/${encodeURIComponent(name)}` },
 		h("div", { class: "row" }, swatch(kind === "flow" ? "flow" : "agent"), h("h3", {}, name)),
-		h("p", {}, sub || ""), h("div", { class: "chips" }, chips.map((c) => h("span", { class: "chip" }, c))));
+		h("p", {}, sub || ""), h("div", { class: "chips" }, chips),
+		h("div", { class: "go" }, h("span", {}, go), icon("play")));
 	return h("div", { class: "page" },
-		h("div", { class: "page-head" }, h("h1", {}, "Playground"), h("div", { class: "grow" })),
-		h("p", { class: "muted" }, "Pick an agent to talk to, or a flow to run. You will see every model call, tool and hand-off as it happens."),
-		h("h4", { class: "eyebrow" }, "Agents"),
-		h("div", { class: "grid-cards" }, o.agents.map((a) => tile("agent", a.name, a.description, [a.models.chat, ...(a.tools || []), ...(a.team || [])]))),
-		h("h4", { class: "eyebrow", style: { marginTop: "24px" } }, "Flows"),
-		o.flows.length ? h("div", { class: "grid-cards" }, o.flows.map((f) => tile("flow", f.name, f.description, f.steps.map((s) => s.agent || s.type))))
+		h("div", { class: "page-head" }, h("div", { class: "grow" },
+			h("div", { class: "eyebrow" }, "Playground"),
+			h("h1", {}, "Talk to an agent, watch it work"),
+			h("p", { class: "muted", style: { margin: "6px 0 0", maxWidth: "640px" } }, "Every model call, tool and hand-off lights up on the bench as it happens, with the time and tokens it cost."))),
+		h("h4", { class: "eyebrow", style: { margin: "8px 0 10px" } }, tr(`Agents · ${o.agents.length}`)),
+		h("div", { class: "grid-cards" }, o.agents.map((a) => tile("agent", a.name, a.description, [
+			chip(a.models.chat, "var(--c-model)"),
+			...(a.tools || []).map((t) => chip(t, "var(--c-tools)")),
+			...(a.team || []).map((t) => chip(t, "var(--c-team)"))], "Talk to it"))),
+		h("h4", { class: "eyebrow", style: { margin: "26px 0 10px" } }, tr(`Flows · ${o.flows.length}`)),
+		o.flows.length ? h("div", { class: "grid-cards" }, o.flows.map((f) => tile("flow", f.name, f.description,
+			f.steps.map((s) => chip(s.type === "approve" ? "you approve" : s.type === "parallel" ? (s.agents || []).join(" + ") : s.agent, s.type === "approve" ? "var(--muted)" : "var(--ink)")), "Run it")))
 			: h("div", { class: "empty" }, "No flows yet. ", h("a", { href: "#/flow/new" }, "Build one")));
 }

@@ -1,4 +1,5 @@
 // The supporting pages: metrics, memory, knowledge, the Crivo, models and data.
+import { t as tr } from "../i18n.js";
 import { api, stream } from "../api.js";
 import { h, icon, swatch, toast, fmtMs, fmtBytes, modal } from "../ui.js";
 import { store, refresh } from "../app.js";
@@ -25,7 +26,7 @@ async function showRun(id) {
 	const r = await api.get(`/runs/${id}`);
 	const top = r.run.agent;
 	modal(h("div", {},
-		h("div", { class: "eyebrow" }, `${r.run.source} · ${when(r.run.startedAt)}`),
+		h("div", { class: "eyebrow" }, tr(`${r.run.source} · ${when(r.run.startedAt)}`)),
 		h("h2", {}, top),
 		h("p", { class: "msg you", style: { display: "inline-block" } }, r.run.input),
 		h("div", { class: "answer", style: { whiteSpace: "pre-wrap", margin: "10px 0" } }, r.run.output || r.run.error || ""),
@@ -59,8 +60,8 @@ export async function metricsView() {
 		body.append(h("div", { class: "kpis" },
 			kpi(total, "runs"),
 			kpi(total ? Math.round(100 * (total - failed) / total) + "%" : "–", "finished well"),
-			kpi(fastest ? fmtMs(fastest.ttftP50Ms) : "–", fastest ? `first word · ${fastest.model}` : "first word"),
-			kpi(best ? best.tokensPerSecond : "–", best ? `tok/s · ${best.model}` : "tok/s")));
+			kpi(fastest ? fmtMs(fastest.ttftP50Ms) : "–", fastest ? tr(`first word · ${fastest.model}`) : "first word"),
+			kpi(best ? best.tokensPerSecond.toFixed(1) : "–", best ? tr(`tok/s · ${best.model}`) : "tok/s")));
 		if (!stats.length) { body.append(h("div", { class: "empty" }, "No runs yet. ", h("a", { href: "#/play" }, "Try an agent in the Playground"), ".")); return; }
 		const maxTps = Math.max(...stats.map((m) => m.tokensPerSecond), 1);
 		body.append(h("div", { class: "card" }, h("table", { class: "tbl" },
@@ -69,7 +70,7 @@ export async function metricsView() {
 				h("td", {}, h("b", { class: "mono" }, m.model || "–")),
 				h("td", { class: "num" }, m.runs), h("td", { class: "num" }, m.failed),
 				h("td", { class: "num" }, fmtMs(m.p50Ms)), h("td", { class: "num" }, fmtMs(m.p95Ms)), h("td", { class: "num" }, fmtMs(m.ttftP50Ms)),
-				h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, h("span", { class: "num" }, m.tokensPerSecond), h("div", { class: "bar", style: { width: "70px" } }, h("i", { style: { width: (100 * m.tokensPerSecond / maxTps) + "%" } })))),
+				h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, h("span", { class: "num" }, m.tokensPerSecond.toFixed(1)), h("div", { class: "bar", style: { width: "70px" } }, h("i", { style: { width: (100 * m.tokensPerSecond / maxTps) + "%" } })))),
 				h("td", { class: "num" }, m.toolCallsPerRun.toFixed(1)), h("td", { class: "num" }, Math.round(m.toolErrorRate * 100) + "%"),
 				h("td", { class: "num" }, m.repairsPerRun.toFixed(2))))))));
 		body.append(h("h4", { class: "eyebrow", style: { margin: "24px 0 8px" } }, "Recent runs"),
@@ -79,7 +80,7 @@ export async function metricsView() {
 					h("td", { class: "small" }, when(r.startedAt)), h("td", {}, r.agent), h("td", { class: "mono small" }, r.model || ""),
 					h("td", { class: "small" }, (r.input || "").slice(0, 70)),
 					h("td", { class: "num" }, fmtMs(r.durationMs)), h("td", { class: "num" }, r.ttftMs ? fmtMs(r.ttftMs) : "–"),
-					h("td", { class: "num" }, r.toolCalls + (r.repairs ? ` · ${r.repairs}🔧` : "")),
+					h("td", { class: "num" }, r.toolCalls + (r.repairs ? tr(` · ${r.repairs}🔧`) : "")),
 					h("td", {}, h("span", { class: "badge" + (r.status === "completed" ? "" : " loaded") }, r.status))))))));
 	}
 	load().catch((e) => toast(e.message, true));
@@ -102,7 +103,7 @@ export async function memoryView(name) {
 	const el = h("div", { class: "page" },
 		head("Memory", agentSelect(agent, (v) => (location.hash = `#/memory/${enc(v)}`))),
 		h("p", { class: "lesson" }, "Long-term memory is a list of facts the agent saved with remember. Before each answer, the closest ones are recalled and given to the model. Edit or remove anything here: it is just rows in SQLite."),
-		spec?.memory?.longTerm === false ? h("p", { class: "muted" }, `${agent} has long-term memory turned off. Turn it on in the Memory step of the builder.`) : null,
+		spec?.memory?.longTerm === false ? h("p", { class: "muted" }, tr(`${agent} has long-term memory turned off. Turn it on in the Memory step of the builder.`)) : null,
 		h("div", { class: "row", style: { marginBottom: "12px" } }, text,
 			h("button", { class: "btn primary", onclick: add }, icon("plus"), "Add"),
 			h("button", { class: "btn danger ghost", onclick: clear }, icon("trash"), "Forget all")),
@@ -112,11 +113,11 @@ export async function memoryView(name) {
 	async function load() {
 		const items = await api.get(`/agents/${enc(agent)}/memories`);
 		list.innerHTML = "";
-		if (!items.length) list.append(h("div", { class: "empty" }, `${agent} remembers nothing yet. Tell it something about you in the Playground, or add it here.`));
+		if (!items.length) list.append(h("div", { class: "empty" }, tr(`${agent} remembers nothing yet. Tell it something about you in the Playground, or add it here.`)));
 		for (const m of items) {
-			const t = h("div", { contenteditable: "true", class: "grow", style: { outline: "none" } }, m.text);
-			t.addEventListener("blur", async () => { if (t.textContent.trim() !== m.text) { await api.put(`/memories/${m.id}`, { text: t.textContent.trim() }); toast("Saved"); } });
-			list.append(h("div", { class: "list-item" }, swatch("memory"), h("div", { class: "grow" }, t, h("small", { class: "muted" }, `${m.source || ""} · ${when(m.createdAt)}`)),
+			const box = h("div", { contenteditable: "true", class: "grow", style: { outline: "none" } }, m.text);
+			box.addEventListener("blur", async () => { if (box.textContent.trim() !== m.text) { await api.put(`/memories/${m.id}`, { text: box.textContent.trim() }); toast("Saved"); } });
+			list.append(h("div", { class: "list-item" }, swatch("memory"), h("div", { class: "grow" }, box, h("small", { class: "muted" }, tr(`${m.source || ""} · ${when(m.createdAt)}`))),
 				h("button", { class: "btn ghost", title: "Forget", onclick: async () => { await api.del(`/memories/${m.id}`); load(); } }, icon("x"))));
 		}
 	}
@@ -127,7 +128,7 @@ export async function memoryView(name) {
 		load();
 	}
 	async function clear() {
-		if (!confirm(`Forget everything ${agent} remembers?`)) return;
+		if (!confirm(tr(`Forget everything ${agent} remembers?`))) return;
 		await api.del(`/data/memories?agent=${enc(agent)}`);
 		load();
 	}
@@ -153,11 +154,11 @@ export async function knowledgeView(name) {
 	const el = h("div", { class: "page" },
 		head("Knowledge",
 			bases.length ? h("select", { class: "input", style: { width: "auto" }, onchange: (e) => (location.hash = `#/knowledge/${enc(e.target.value)}`) },
-				bases.map((b) => h("option", { value: b.name, selected: b.name === base ? "selected" : null }, `${b.name} · ${b.documents} docs`))) : null,
+				bases.map((b) => h("option", { value: b.name, selected: b.name === base ? "selected" : null }, tr(`${b.name} · ${b.documents} docs`)))) : null,
 			nameInput, h("button", { class: "btn", onclick: () => { const v = nameInput.value.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-"); if (v) location.hash = `#/knowledge/${enc(v)}`; } }, icon("plus"), "New base")),
-		h("p", { class: "lesson" }, `Documents are cut into chunks${store.overview.embeddingModel ? ` and embedded with ${store.overview.embeddingModel}` : ""}. An agent with this base attached gets a searchKnowledge tool and decides when to use it. Without an embedding model installed, search falls back to keywords.`),
+		h("p", { class: "lesson" }, tr(`Documents are cut into chunks${store.overview.embeddingModel ? ` and embedded with ${store.overview.embeddingModel}` : ""}. An agent with this base attached gets a searchKnowledge tool and decides when to use it. Without an embedding model installed, search falls back to keywords.`)),
 		base ? h("div", { class: "split" },
-			h("div", {}, h("h4", { class: "eyebrow" }, `Add to ${base}`), drop, fileInput,
+			h("div", {}, h("h4", { class: "eyebrow" }, tr(`Add to ${base}`)), drop, fileInput,
 				h("div", { style: { marginTop: "10px", display: "grid", gap: "8px" } }, paste, h("div", { class: "row" }, pasteName, h("button", { class: "btn primary", onclick: () => ingest(pasteName.value || "pasted", paste.value).then(() => { paste.value = ""; }) }, icon("plus"), "Add text"))),
 				status, h("h4", { class: "eyebrow", style: { marginTop: "18px" } }, "Documents"), docs),
 			h("div", {}, h("h4", { class: "eyebrow" }, "Try a search"), h("div", { class: "row" }, q, h("button", { class: "btn", onclick: search }, "Search")), hits))
@@ -174,20 +175,20 @@ export async function knowledgeView(name) {
 	}
 	async function ingest(document, text) {
 		if (!text.trim()) return;
-		status.textContent = `Reading ${document}…`;
+		status.textContent = tr(`Reading ${document}…`);
 		try {
 			const r = await api.post(`/knowledge/${enc(base)}`, { document, text });
-			status.textContent = `${document}: ${r.chunks} chunks in ${fmtMs(r.ms)}${r.embedded ? "" : " (keywords only: no embedding model)"}`;
+			status.textContent = tr(`${document}: ${r.chunks} chunks in ${fmtMs(r.ms)}${r.embedded ? "" : " (keywords only: no embedding model)"}`);
 			load();
 		}
-		catch (e) { status.textContent = ""; toast(e.message, true); }
+		catch (e) { status.textContent = tr(""); toast(e.message, true); }
 	}
 	async function load() {
 		const items = await api.get(`/knowledge/${enc(base)}`);
 		docs.innerHTML = "";
 		if (!items.length) docs.append(h("div", { class: "empty" }, "Empty. Drop a file to start."));
 		for (const d of items) docs.append(h("div", { class: "list-item" }, swatch("knowledge"),
-			h("div", { class: "grow" }, h("b", {}, d.name), h("div", { class: "small muted" }, `${d.chunks} chunks · ${Math.round(d.characters / 1000)}k chars · ${when(d.createdAt)}`)),
+			h("div", { class: "grow" }, h("b", {}, d.name), h("div", { class: "small muted" }, tr(`${d.chunks} chunks · ${Math.round(d.characters / 1000)}k chars · ${when(d.createdAt)}`))),
 			h("button", { class: "btn ghost", title: "Remove", onclick: async () => { await api.del(`/knowledge/${enc(base)}/${enc(d.name)}`); load(); } }, icon("x"))));
 	}
 	async function search() {
@@ -196,7 +197,7 @@ export async function knowledgeView(name) {
 		hits.innerHTML = "";
 		if (!r.length) hits.append(h("div", { class: "empty" }, "Nothing close enough."));
 		for (const x of r) hits.append(h("div", { class: "card pad", style: { marginTop: "8px" } },
-			h("div", { class: "small muted mono" }, `${x.document} #${x.chunk} · score ${x.score.toFixed(2)}`),
+			h("div", { class: "small muted mono" }, tr(`${x.document} #${x.chunk} · score ${x.score.toFixed(2)}`)),
 			h("div", { style: { whiteSpace: "pre-wrap", fontSize: "13px", marginTop: "4px" } }, x.text)));
 	}
 	if (base) load().catch(() => null);
@@ -228,7 +229,7 @@ export async function crivoView(name) {
 				h("div", { class: "card pad", style: { display: "grid", gap: "6px" } },
 					toolModels.length ? toolModels.map((m) => h("label", { class: "toggle" },
 						h("input", { type: "checkbox", checked: chosen.has(m.name) ? "checked" : null, onchange: (e) => (e.target.checked ? chosen.add(m.name) : chosen.delete(m.name)) }),
-						h("span", { class: "mono" }, m.name), h("span", { class: "muted small" }, ` ${m.parameters || ""} ${m.loaded ? "· loaded" : ""}`)))
+						h("span", { class: "mono" }, m.name), h("span", { class: "muted small" }, tr(` ${m.parameters || ""} ${m.loaded ? "· loaded" : ""}`))))
 						: h("div", { class: "muted" }, "No installed model supports tools.")),
 				h("p", { class: "small muted" }, "Each model is loaded in turn: on a CPU server the first case of a model includes its load time, reported separately."),
 				h("div", { class: "row", style: { margin: "10px 0" } }, runBtn),
@@ -248,7 +249,7 @@ export async function crivoView(name) {
 			h("tbody", {}, rows.map((r, i) => h("tr", { class: "click", onclick: () => cases(r.model) },
 				h("td", {}, i === 0 ? h("span", { style: { color: "var(--ember)" } }, icon("fire")) : null, " ", h("b", { class: "mono" }, r.model)),
 				h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, h("b", { class: "num" }, r.score), h("div", { class: "bar" + (i === 0 ? " hot" : ""), style: { width: "80px" } }, h("i", { style: { width: r.score + "%" } })))),
-				h("td", { class: "num" }, `${r.passed}/${r.cases}`), h("td", { class: "num" }, fmtMs(r.avgMs)), h("td", { class: "num" }, fmtMs(r.ttftMs)), h("td", { class: "num" }, r.repairs)))))));
+				h("td", { class: "num" }, tr(`${r.passed}/${r.cases}`)), h("td", { class: "num" }, fmtMs(r.avgMs)), h("td", { class: "num" }, fmtMs(r.ttftMs)), h("td", { class: "num" }, r.repairs)))))));
 	}
 
 	async function cases(model) {
@@ -269,9 +270,9 @@ export async function crivoView(name) {
 		try {
 			await stream(`/crivo/${enc(agent)}/run`, { models: [...chosen] }, (e) => {
 				const d = e.data || {};
-				if (e.type === "crivo.model") line(e.t, [h("b", {}, d.model), ` loaded in ${fmtMs(d.loadMs)}, ${d.cases} cases`]);
-				if (e.type === "crivo.case") line(e.t, [`${d.passed ? "✓" : "✗"} ${d.case} `, h("small", {}, `${d.score} pts · ${fmtMs(d.durationMs)}${d.notes?.length ? " · " + d.notes.join("; ") : ""}`)], d.passed ? "" : "repair");
-				if (e.type === "crivo.result") line(e.t, [h("b", {}, `${d.model}: ${d.score}`), ` · ${d.passed}/${d.cases} passed · ${d.tokensPerSecond} tok/s`]);
+				if (e.type === "crivo.model") line(e.t, [h("b", {}, d.model), tr(` loaded in ${fmtMs(d.loadMs)}, ${d.cases} cases`)]);
+				if (e.type === "crivo.case") line(e.t, [tr(`${d.passed ? "✓" : "✗"} ${d.case} `), h("small", {}, tr(`${d.score} pts · ${fmtMs(d.durationMs)}${d.notes?.length ? " · " + d.notes.join("; ") : ""}`))], d.passed ? "" : "repair");
+				if (e.type === "crivo.result") line(e.t, [h("b", {}, tr(`${d.model}: ${d.score}`)), tr(` · ${d.passed}/${d.cases} passed · ${d.tokensPerSecond} tok/s`)]);
 				if (e.type === "crivo.done" && d.error) line(e.t, d.error, "fail");
 			}, controller.signal);
 		}
@@ -295,7 +296,7 @@ export async function modelsView() {
 	return h("div", { class: "page" },
 		head("Models", h("span", { class: "muted small" }, o.ollama.url)),
 		h("p", { class: "lesson" }, "On a server without a GPU, size decides speed: 3B answers in a blink but trips on tools, 7–8B is the sweet spot for an agent, 14B reasons better at a third of the speed. Mix them: a small router, a 7B brain, a big model only for hard questions."),
-		!o.ollama.reachable ? h("div", { class: "empty" }, `Ollama is not answering at ${o.ollama.url}.`)
+		!o.ollama.reachable ? h("div", { class: "empty" }, tr(`Ollama is not answering at ${o.ollama.url}.`))
 			: h("div", { class: "card" }, h("table", { class: "tbl" },
 				h("thead", {}, h("tr", {}, ["Model", "Size", "Params", "Quant", "Can", "In memory", "Used by"].map((c) => h("th", {}, c)))),
 				h("tbody", {}, o.models.map((m) => h("tr", {},
@@ -315,11 +316,11 @@ export async function dataView() {
 	const item = (kind, title, sub) => h("div", { class: "list-item" }, swatch({ runs: "agent", memories: "memory", knowledge: "knowledge", crivo: "tools" }[kind]),
 		h("div", { class: "grow" }, h("b", {}, title), h("div", { class: "small muted" }, sub)),
 		h("button", { class: "btn danger", onclick: async () => {
-			const scope = kind === "knowledge" ? "all knowledge bases" : agent ? `for ${agent}` : "for every agent";
-			if (!confirm(`Delete ${title.toLowerCase()} ${scope}? This cannot be undone.`)) return;
+			const scope = kind === "knowledge" ? "all knowledge bases" : agent ? tr(`for ${agent}`) : "for every agent";
+			if (!confirm(tr(`Delete ${title.toLowerCase()} ${scope}? This cannot be undone.`))) return;
 			const r = await api.del(`/data/${kind}${agent && kind !== "knowledge" ? "?agent=" + enc(agent) : ""}`);
-			out.textContent = `Removed ${r.removed} rows.`;
-			toast(`Removed ${r.removed}`);
+			out.textContent = tr(`Removed ${r.removed} rows.`);
+			toast(tr(`Removed ${r.removed}`));
 		} }, icon("trash"), "Clear"));
 	return h("div", { class: "page" },
 		head("Data", agentSelect(agent, (v) => { agent = v; }, { all: true })),

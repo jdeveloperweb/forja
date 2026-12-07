@@ -1,4 +1,5 @@
 // The workbench: every agent and flow, and where to start a new one.
+import { t as tr } from "../i18n.js";
 import { h, icon, swatch } from "../ui.js";
 import { store, refresh } from "../app.js";
 
@@ -15,8 +16,8 @@ export async function homeView() {
 					"Drag a model, memory and tools onto an agent, test it, and see every step it takes. Chain agents into flows. Everything runs on the open-weight models of your own Ollama.")),
 			h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
 			h("a", { class: "btn primary", href: "#/agent/new" }, icon("plus"), "New agent")),
-		!o.ollama.reachable ? h("p", { class: "lesson" }, `Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`) : null,
-		h("h4", { class: "eyebrow", style: { margin: "8px 0 10px" } }, `Agents · ${agents.length}`),
+		!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : null,
+		h("h4", { class: "eyebrow", style: { margin: "8px 0 10px" } }, tr(`Agents · ${agents.length}`)),
 		h("div", { class: "grid-cards" },
 			agents.map((a) => h("a", { class: "card tile", href: `#/agent/${encodeURIComponent(a.name)}` },
 				h("div", { class: "row" }, swatch("agent"), h("h3", {}, a.name)),
@@ -31,14 +32,14 @@ export async function homeView() {
 				h("div", { class: "row small" }, h("span", { class: "btn ghost", style: { padding: "2px 0" } }, "Edit"),
 					h("span", { class: "btn ghost", style: { padding: "2px 0" }, onclick: (e) => { e.preventDefault(); location.hash = `#/play/agent/${encodeURIComponent(a.name)}`; } }, icon("play"), "Try it")))),
 			h("a", { class: "card tile new", href: "#/agent/new" }, icon("plus"), h("h3", {}, "New agent"), h("p", {}, "Start from a template, step by step."))),
-		h("h4", { class: "eyebrow", style: { margin: "26px 0 10px" } }, `Flows · ${flows.length}`),
+		h("h4", { class: "eyebrow", style: { margin: "26px 0 10px" } }, tr(`Flows · ${flows.length}`)),
 		h("div", { class: "grid-cards" },
 			flows.map((f) => h("a", { class: "card tile", href: `#/flow/${encodeURIComponent(f.name)}` },
 				h("div", { class: "row" }, swatch("flow"), h("h3", {}, f.name)),
 				h("p", {}, f.description || "No description yet."),
 				h("div", { class: "chips" }, f.steps.flatMap((s, i) => [
 					i ? h("span", { class: "muted" }, "→") : null,
-					h("span", { class: "chip", style: { color: s.type === "approve" ? "var(--muted)" : "var(--ink)" } }, s.type === "approve" ? "✓ you" : s.type === "parallel" ? `⫽ ${s.agents.join(" + ")}` : s.agent)])),
+					h("span", { class: "chip", style: { color: s.type === "approve" ? "var(--muted)" : "var(--ink)" } }, s.type === "approve" ? "✓ you" : s.type === "parallel" ? tr(`⫽ ${s.agents.join(" + ")}`) : s.agent)])),
 				h("div", { class: "row small" }, h("span", { class: "btn ghost", style: { padding: "2px 0" } }, "Edit"),
 					h("span", { class: "btn ghost", style: { padding: "2px 0" }, onclick: (e) => { e.preventDefault(); location.hash = `#/play/flow/${encodeURIComponent(f.name)}`; } }, icon("play"), "Run it")))),
 			h("a", { class: "card tile new", href: "#/flow/new" }, icon("flow"), h("h3", {}, "New flow"), h("p", {}, "Wire agents one after the other, side by side, with you in the loop."))),
