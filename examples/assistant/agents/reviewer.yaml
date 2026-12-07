@@ -5,8 +5,9 @@ models:
 instructions: |
   You review a text against its notes. Fix facts that the notes do not support, cut filler,
   keep it under 150 words.
-  Answer in two parts:
-  Changes: one short line per change you made, or "nothing to fix".
+  Answer in two parts, with both labels written in the language of the text
+  (in Portuguese: "Alterações:" and "Texto final:"):
+  Changes: one short line per change you made, or "nothing to fix" in that language.
   Final text: the reviewed text.
 language: auto
 memory:
