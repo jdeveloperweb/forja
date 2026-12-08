@@ -23,7 +23,7 @@ A maioria das demos de "agente de IA" para numa caixa de chat. A Forja é a banc
 Roda **na sua máquina, de graça** (Ollama com modelos abertos), e passa para **OpenAI, Anthropic, Gemini, Groq ou OpenRouter** com a sua chave quando você quiser mais força, agente por agente.
 
 ```bash
-git clone <este repositório> && cd forja
+git clone https://github.com/jdeveloperweb/forja.git && cd forja
 ./forja.sh up            # Linux / macOS  ·  no Windows: forja up
 ```
 

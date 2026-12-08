@@ -1,6 +1,6 @@
 # Launch posts
 
-Ready to paste. Attach `docs/cover.png` (and a short screen recording of the Playground, if you have one). Replace `<link>` with the repository URL.
+Ready to paste. Attach `docs/cover.png` (and a short screen recording of the Playground, if you have one).
 
 ---
 
@@ -27,7 +27,7 @@ Uma coisa que aprendi construindo: modelo pequeno mente que usou ferramenta. Ped
 
 É open source (Apache-2.0), feito em Java 21 com Spring AI. Pode usar, modificar e vender o que construir com ela. Se você monta automações, atende clientes ou só quer um assistente que roda no seu computador, dá uma olhada e me conta o que faltou:
 
-👉 <link>
+👉 https://github.com/jdeveloperweb/forja
 
 #IA #AgentesDeIA #OpenSource #LLM #Ollama #Java #SpringAI
 
@@ -40,7 +40,7 @@ I open-sourced Forja: a studio to build AI agents that do the work, not just cha
 
 Snap together a model, memory, tools and a team. Watch every step live. Run it free on Ollama or on GPT/Claude with your key. Ship it behind the OpenAI or Anthropic API.
 
-<link>
+https://github.com/jdeveloperweb/forja
 
 **2/**
 An agent is a loop: think → act → look → repeat until it knows.

@@ -31,7 +31,7 @@ Most "AI agent" demos stop at a chat box. Forja is the workbench around it: you 
 It runs **on your own machine for free** (Ollama + open models), and switches to **OpenAI, Anthropic, Gemini, Groq or OpenRouter** with your key whenever you want more power, agent by agent.
 
 ```bash
-git clone <this repository> && cd forja
+git clone https://github.com/jdeveloperweb/forja.git && cd forja
 ./forja.sh up            # Linux / macOS  ·  on Windows: forja up
 ```
 
