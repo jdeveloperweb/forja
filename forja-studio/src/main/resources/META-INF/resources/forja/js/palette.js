@@ -20,7 +20,7 @@ export async function openPalette() {
 		{ kind: "plus", label: tr("New flow"), sub: tr("line agents up"), go: "#/flow/new" },
 		{ kind: "plus", label: tr("New tool"), sub: tr("call any API, no code"), go: "#/tool/new" },
 		{ kind: "key", label: tr("Connect a paid model"), sub: "OpenAI, Anthropic, Gemini, Groq…", go: "#/models/hosted" },
-		{ kind: "plug", label: tr("Connect an app"), sub: tr("the OpenAI-compatible API"), go: "#/connect" },
+		{ kind: "plug", label: tr("Integrations"), sub: tr("use your agents from any system"), go: "#/integrations" },
 		{ kind: "play", label: "Playground", sub: tr("talk to an agent"), go: "#/play" },
 		{ kind: "crivo", label: "Crivo", sub: tr("test an agent against cases"), go: "#/crivo" },
 		{ kind: "metrics", label: tr("Metrics"), sub: tr("speed, tokens, cost"), go: "#/metrics" },

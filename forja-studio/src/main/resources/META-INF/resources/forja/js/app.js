@@ -7,7 +7,8 @@ import { agentView } from "./views/agent.js";
 import { flowView } from "./views/flow.js";
 import { playView } from "./views/play.js";
 import { metricsView, memoryView, knowledgeView, crivoView, dataView } from "./views/pages.js";
-import { toolsView, toolView, modelsView, connectView } from "./views/kit.js";
+import { toolsView, toolView, modelsView } from "./views/kit.js";
+import { integrateView } from "./views/integrate.js";
 import { openPalette } from "./palette.js";
 import { scriptView } from "./views/script.js";
 
@@ -43,7 +44,7 @@ const NAV = [
 	["#/knowledge", "knowledge", "Knowledge"],
 	["Run anywhere"],
 	["#/models", "model", "Models & keys"],
-	["#/connect", "plug", "Connect"],
+	["#/integrations", "plug", "Integrations"],
 	["#/data", "data", "Data"],
 ];
 
@@ -92,7 +93,7 @@ async function route() {
 		case "models": view = modelsView(clean(a)); break;
 		case "tools": view = toolsView(); break;
 		case "tool": view = toolView(decodeURIComponent(clean(a)), params); break;
-		case "connect": view = connectView(); break;
+		case "integrations": case "connect": view = integrateView(); break;
 		case "script": view = scriptView(decodeURIComponent(clean(a))); break;
 		case "data": view = dataView(); break;
 		default: view = homeView();

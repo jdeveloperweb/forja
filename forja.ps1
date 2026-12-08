@@ -8,6 +8,8 @@
 #   forja password        troca a senha (ou cria uma)
 #   forja update          baixa a versão nova e sobe de novo
 #   forja crivo coder     roda os testes (evals) do agente; sai com erro se não passar
+#   forja export          baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
+#   forja import forja.zip [--yes]   mostra o que muda; com --yes, importa
 #   forja down            para tudo (agentes, modelos e conversas ficam guardados)
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
@@ -139,6 +141,44 @@ switch ($cmd) {
 		if (Get-Command git -ErrorAction SilentlyContinue) { Say "Baixando a versão nova…"; git pull --ff-only }
 		Invoke-Compose up -d --build --remove-orphans; Ok "Atualizado. Seus agentes continuam lá."; Show-Urls
 	}
+	"export" {
+		$url = Get-EnvValue FORJA_PUBLIC_URL
+		$base = if ($url) { $url.TrimEnd("/") } else { "http://localhost:$(Get-EnvValue FORJA_PORT)" }
+		$headers = @{}; $pw = Get-EnvValue FORJA_PASSWORD
+		if ($pw) { $headers.Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("forja:$pw")) }
+		$file = if ($rest.Count) { $rest[0] } else { "forja-$(Get-Date -Format yyyy-MM-dd).zip" }
+		try { Invoke-WebRequest -UseBasicParsing -Uri "$base/forja/api/bundle.zip" -Headers $headers -OutFile $file }
+		catch { Die "O Studio não respondeu em $base" }
+		Ok "Exportado: $file (chaves e histórico não vão junto)"
+	}
+	"import" {
+		if (-not $rest.Count -or -not (Test-Path $rest[0])) { Die "Diga o zip: forja import forja.zip [--yes]" }
+		$apply = ($rest.Count -gt 1 -and $rest[1] -eq "--yes")
+		$url = Get-EnvValue FORJA_PUBLIC_URL
+		$base = if ($url) { $url.TrimEnd("/") } else { "http://localhost:$(Get-EnvValue FORJA_PORT)" }
+		$headers = @{}; $pw = Get-EnvValue FORJA_PASSWORD
+		if ($pw) { $headers.Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("forja:$pw")) }
+		$bytes = [IO.File]::ReadAllBytes((Resolve-Path $rest[0]))
+		try {
+			$r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/forja/api/bundle?apply=$($apply.ToString().ToLower())" `
+				-Headers $headers -ContentType "application/zip" -Body $bytes
+			$result = $r.Content | ConvertFrom-Json
+		}
+		catch {
+			$resp = $_.Exception.Response
+			if (-not $resp) { Die "O Studio não respondeu em $base" }
+			$text = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd()
+			Die "O Studio recusou o zip: $text"
+		}
+		$label = @{ new = "novo"; changed = "substitui o daqui"; same = "já é igual" }
+		foreach ($i in $result.items) {
+			$what = if ($i.error) { "✗ $($i.error)" } else { $label[$i.status] }
+			Write-Host ("  {0,-40} {1}" -f $i.path, $what)
+		}
+		if ($result.applied) { Ok "Importado. As chaves não vêm no zip: cadastre em Modelos e chaves." }
+		elseif ($apply) { Die "Nada foi importado: corrija os arquivos marcados com ✗." }
+		else { Say "Isso é só a prévia. Para importar: forja import $($rest[0]) --yes" }
+	}
 	{ $_ -in "crivo", "test" } {
 		if (-not $rest.Count) { Die "Diga o agente: forja crivo coder [modelo...]" }
 		$agent = $rest[0]
@@ -169,5 +209,5 @@ switch ($cmd) {
 		}
 		if ($code -eq 200) { Ok "$agent passou no Crivo." } elseif ($code -eq 422) { Die "$agent não passou no Crivo." } else { Die "O Crivo respondeu HTTP $code." }
 	}
-	default { Get-Content $PSCommandPath -TotalCount 11 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
+	default { Get-Content $PSCommandPath -TotalCount 13 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
 }

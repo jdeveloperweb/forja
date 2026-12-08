@@ -74,6 +74,11 @@ public class Crivo {
 		}
 	}
 
+	/** Reads a case file, failing on one that does not parse. */
+	public CrivoSpec parse(String text) {
+		return this.yaml.readValue(text, CrivoSpec.class);
+	}
+
 	public void saveSpecText(String agent, String text) {
 		this.yaml.readValue(text, CrivoSpec.class);
 		try {

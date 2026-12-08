@@ -43,8 +43,9 @@ public class StudioAutoConfiguration {
 
 	@Bean
 	@ConditionalOnExpression("'${forja.password:}' != ''")
-	FilterRegistrationBean<StudioGuard> forjaStudioGuard(@Value("${forja.password}") String password) {
-		FilterRegistrationBean<StudioGuard> bean = new FilterRegistrationBean<>(new StudioGuard(password));
+	FilterRegistrationBean<StudioGuard> forjaStudioGuard(@Value("${forja.password}") String password,
+			@Value("${forja.api-key:}") String apiKey) {
+		FilterRegistrationBean<StudioGuard> bean = new FilterRegistrationBean<>(new StudioGuard(password, apiKey));
 		bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
 		return bean;
 	}

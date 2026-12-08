@@ -74,7 +74,13 @@ public class StudioApi {
 
 	private final ForjaProperties props;
 
+	/** Read for the overview: whether a password or a client key is set, never their values. */
+	@org.springframework.beans.factory.annotation.Autowired
+	private org.springframework.core.env.Environment env;
+
 	private final AgentExport export;
+
+	private final Bundle bundle;
 
 	private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -97,6 +103,34 @@ public class StudioApi {
 		this.export = new AgentExport(agents, catalog);
 		this.export.setKit(httpTools.store(), models::isRemote);
 		this.export.setScripts(n -> scripts.names().contains(n) ? scripts.find(n).map(dev.forja.tool.script.ScriptTools.Script::code) : java.util.Optional.empty());
+		this.bundle = new Bundle(props, agents, flows, crivo, httpTools, scripts);
+	}
+
+	// ---- everything at once: take it to another machine ----
+
+	/** Agents, flows, tools and Crivo cases in one zip. Keys and history stay here. */
+	@GetMapping("/bundle.zip")
+	public ResponseEntity<byte[]> exportBundle() {
+		String day = java.time.LocalDate.now().toString();
+		return ResponseEntity.ok()
+			.header("Content-Type", "application/zip")
+			.header("Content-Disposition", "attachment; filename=\"forja-" + day + ".zip\"")
+			.body(this.bundle.export());
+	}
+
+	/**
+	 * Reads a bundle: with {@code apply=false} (the default) only says what it would do; with
+	 * {@code apply=true} writes it, all or nothing.
+	 */
+	@PostMapping(path = "/bundle", consumes = "*/*")
+	public Map<String, Object> importBundle(@RequestBody byte[] zip, @RequestParam(defaultValue = "false") boolean apply) {
+		List<Bundle.Item> items = this.bundle.importZip(zip, apply);
+		boolean valid = items.stream().noneMatch(i -> i.error() != null);
+		Map<String, Object> out = new java.util.LinkedHashMap<>();
+		out.put("valid", valid);
+		out.put("applied", apply && valid);
+		out.put("items", items);
+		return out;
 	}
 
 	/** Everything the workbench palette needs, in one call. */
@@ -120,6 +154,8 @@ public class StudioApi {
 			.toList());
 		out.put("embeddingModel", this.props.embeddingModel() == null ? "" : this.props.embeddingModel());
 		out.put("webSearch", this.props.searxngUrl() != null && !this.props.searxngUrl().isBlank());
+		out.put("access", Map.of("password", !this.env.getProperty("forja.password", "").isBlank(), "apiKey",
+				!this.env.getProperty("forja.api-key", "").isBlank(), "publicUrl", this.env.getProperty("forja.public-url", "")));
 		return out;
 	}
 
@@ -167,7 +203,8 @@ public class StudioApi {
 
 	/**
 	 * Asks an agent and waits for the answer: the plain way to call it from any other system.
-	 * Body: {@code text}, optional {@code session} (one per user keeps conversations apart).
+	 * Body: {@code text}, optional {@code session}: the same session keeps the conversation and
+	 * memories (use your customer's id); without one, each call stands alone.
 	 */
 	@PostMapping("/agents/{name}/ask")
 	public Map<String, Object> ask(@PathVariable String name, @RequestBody Map<String, String> body) {
@@ -175,8 +212,10 @@ public class StudioApi {
 		if (text == null || text.isBlank()) {
 			throw new IllegalArgumentException("text is required");
 		}
+		// no session, no shared conversation: each call stands alone (one session per customer keeps theirs)
+		String session = body.get("session");
 		AgentRunner.Result result = this.runner.run(AgentRunner.Request.agent(name,
-				body.getOrDefault("session", "api"), text, List.of(), "api"), event -> {
+				session == null || session.isBlank() ? null : session, text, List.of(), "api"), event -> {
 				}, java.time.Duration.ofMinutes(5));
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("answer", result.output() == null ? "" : result.output());

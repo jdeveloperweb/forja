@@ -358,5 +358,61 @@ export async function dataView() {
 			item("memories", "Long-term memories", "Facts agents saved with remember."),
 			item("knowledge", "Knowledge", "Documents and their chunks."),
 			item("crivo", "Crivo results", "Scores of past test runs.")),
-		out);
+		out,
+		bundleCard());
+}
+
+/**
+ * Everything you built in one zip, and back: how work goes from your machine to a server. The
+ * import reads the zip first and shows what changes; nothing is written until you confirm.
+ */
+function bundleCard() {
+	const report = h("div");
+	const file = h("input", { type: "file", accept: ".zip,application/zip", style: { display: "none" }, onchange: () => { if (file.files[0]) preview(file.files[0]); } });
+	const label = { new: "new", changed: "replaces the one here", same: "already the same" };
+
+	async function send(blob, apply) {
+		const res = await fetch(`api/bundle?apply=${apply}`, { method: "POST", headers: { "Content-Type": "application/zip" }, body: blob });
+		const data = await res.json().catch(() => null);
+		if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
+		return data;
+	}
+
+	async function preview(blob) {
+		report.replaceChildren(h("div", { class: "muted small" }, "Reading the zip…"));
+		try {
+			const r = await send(blob, false);
+			const todo = r.items.filter((i) => i.status !== "same" && !i.error);
+			const bad = r.items.filter((i) => i.error);
+			const go = h("button", { class: "btn primary", disabled: !r.valid || !todo.length ? "disabled" : null, onclick: async () => {
+				go.disabled = true;
+				try {
+					await send(blob, true);
+					toast(tr(`Imported ${todo.length}`));
+					report.replaceChildren(h("p", { class: "lesson" }, tr(`Done: ${todo.length} imported. Agents, flows and tools are ready to use; keys were not part of the zip.`)));
+					refresh();
+				}
+				catch (e) { go.disabled = false; toast(e.message, true); }
+			} }, icon("save"), todo.length ? tr(`Import ${todo.length}`) : "Nothing to import");
+			report.replaceChildren(
+				h("table", { class: "tbl" },
+					h("thead", {}, h("tr", {}, ["File", "What happens"].map((c) => h("th", {}, c)))),
+					h("tbody", {}, r.items.map((i) => h("tr", {},
+						h("td", {}, h("code", {}, i.path)),
+						h("td", { class: "small" }, i.error ? h("span", { class: "bad-text" }, tr(`cannot import: ${i.error}`)) : label[i.status]))))),
+				bad.length ? h("p", { class: "small bad-text" }, "Fix the files marked above and try again: an import is all or nothing.") : null,
+				h("div", { class: "row", style: { marginTop: "10px" } }, go, h("button", { class: "btn ghost", onclick: () => report.replaceChildren() }, "Cancel")));
+		}
+		catch (e) { report.replaceChildren(h("p", { class: "small bad-text" }, e.message)); }
+	}
+
+	return h("div", { class: "card pad bundle-card" },
+		h("h4", { class: "eyebrow" }, "Take everything somewhere else"),
+		h("p", { class: "small" }, "One zip with every agent, flow, tool (HTTP and TypeScript) and Crivo case. Use it to go from your computer to a server, or to keep a copy. Keys, conversations, memories and history stay here."),
+		h("div", { class: "row" },
+			h("a", { class: "btn primary", href: "api/bundle.zip", download: "" }, icon("save"), "Export everything"),
+			h("button", { class: "btn", onclick: () => { file.value = ""; file.click(); } }, icon("plus"), "Import a zip…"),
+			file),
+		h("p", { class: "small muted" }, "From a terminal: ./forja.sh export (and ./forja.sh import forja.zip on the server)."),
+		report);
 }

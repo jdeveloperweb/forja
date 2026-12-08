@@ -12,6 +12,8 @@
 #   ./forja.sh pull qwen2.5:14b   baixa mais um modelo
 #   ./forja.sh password      troca a senha
 #   ./forja.sh crivo coder   roda os testes (evals) do agente; sai com erro se não passar
+#   ./forja.sh export        baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
+#   ./forja.sh import forja.zip   mostra o que muda e, com --yes, importa (sem --yes só mostra)
 #   ./forja.sh crivo coder qwen2.5:7b qwen2.5:14b   ...em cada modelo
 #   ./forja.sh update        baixa a versão nova do código e sobe de novo
 #   ./forja.sh down          para tudo (agentes, modelos e conversas ficam guardados)
@@ -220,6 +222,42 @@ PY
   esac
 }
 
+
+cmd_export() {
+  local file=${1:-forja-$(date +%F).zip} base; base=$(base_url)
+  local auth=() pw; pw=$(env_get FORJA_PASSWORD); [ -n "$pw" ] && auth=(-u "forja:$pw")
+  curl -fsS ${auth[@]+"${auth[@]}"} -o "$file" "$base/forja/api/bundle.zip" || die "O Studio não respondeu em $base"
+  ok "Exportado: ${B}$file${N} ${D}(chaves e histórico não vão junto)${N}"
+}
+
+cmd_import() {
+  [ $# -gt 0 ] && [ -f "$1" ] || die "Diga o zip: ./forja.sh import forja.zip [--yes]"
+  local file=$1 apply=false base out code; base=$(base_url)
+  [ "${2:-}" = "--yes" ] && apply=true
+  local auth=() pw; pw=$(env_get FORJA_PASSWORD); [ -n "$pw" ] && auth=(-u "forja:$pw")
+  out=$(mktemp)
+  code=$(curl -sS -o "$out" -w '%{http_code}' ${auth[@]+"${auth[@]}"} -X POST -H 'Content-Type: application/zip' \
+    --data-binary "@$file" "$base/forja/api/bundle?apply=$apply") || { rm -f "$out"; die "O Studio não respondeu em $base"; }
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$out" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1], encoding="utf-8"))
+if "items" not in r:
+    print("  " + str(r.get("error", r))); sys.exit(0)
+label = {"new": "novo", "changed": "substitui o daqui", "same": "já é igual"}
+for i in r["items"]:
+    print(f"  {i['path']:<40} " + (f"\u2717 {i['error']}" if i.get("error") else label.get(i["status"], i["status"])))
+PY
+  else
+    cat "$out"; echo
+  fi
+  local applied; applied=$(grep -o '"applied":[a-z]*' "$out" | cut -d: -f2); rm -f "$out"
+  [ "$code" = 200 ] || die "O Studio recusou o zip (HTTP $code)."
+  if [ "$applied" = true ]; then ok "Importado. As chaves não vêm no zip: cadastre em Modelos e chaves."
+  elif [ "$apply" = true ]; then die "Nada foi importado: corrija os arquivos marcados com ✗."
+  else say "Isso é só a prévia. Para importar: ./forja.sh import $file --yes"; fi
+}
+
 cmd_update() {
   need_docker
   if [ -d ../.git ] || [ -d .git ]; then say "Baixando a versão nova…"; git pull --ff-only; fi
@@ -238,5 +276,7 @@ case "${1:-help}" in
   pull) shift; cmd_pull "$@" ;;
   update) cmd_update ;;
   crivo|test) shift; cmd_crivo "$@" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+  export) shift; cmd_export "$@" ;;
+  import) shift; cmd_import "$@" ;;
+  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

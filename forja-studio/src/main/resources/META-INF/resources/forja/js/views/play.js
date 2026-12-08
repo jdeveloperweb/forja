@@ -46,7 +46,7 @@ export async function playView(kind, name) {
 	const enc = encodeURIComponent(spec.name);
 	const ship = h("div", { class: "ship", title: "Liked it? These take it to production" },
 		h("span", { class: "ship-label" }, "Take it live"),
-		h("a", { class: "btn ghost sm", href: "#/connect", title: "Call it from any app, with the OpenAI or the Anthropic API" }, icon("plug"), "API"),
+		h("a", { class: "btn ghost sm", href: "#/integrations", title: "Call it from any app, with the OpenAI or the Anthropic API" }, icon("plug"), "API"),
 		!isFlow ? h("a", { class: "btn ghost sm", href: `#/agent/${enc}?tab=export`, title: "Download it as a project with a Dockerfile" }, icon("save"), "Project") : null,
 		!isFlow ? h("a", { class: "btn ghost sm", href: `#/crivo/${enc}`, title: "Check it against a set of questions before you ship" }, icon("crivo"), "Crivo") : null);
 	const reelHead = h("div", { class: "reel-head" });

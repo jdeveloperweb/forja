@@ -82,6 +82,10 @@ function loopFigure() {
 		h("div", { class: "end out" }, h("small", {}, "it"), h("b", {}, "answers")));
 }
 
+/** Who started a run that is going: the Playground, the Crivo, an app through the API… */
+const liveSource = (source) => tr(({ crivo: "running · Crivo", "openai-api": "running · OpenAI API", "anthropic-api": "running · Anthropic API", api: "running · API" })[source] || "running");
+const liveInput = (text) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return t.length > 60 ? t.slice(0, 60) + "…" : t; };
+
 export async function homeView() {
 	const o = await refresh();
 	const agents = o.agents || [];
@@ -106,10 +110,10 @@ export async function homeView() {
 	];
 	const talk = [
 		["play", "#/play", "Playground", "chat with it and watch every step live"],
-		["plug", "#/connect", "Chat API", "any app made for OpenAI or Anthropic, with the agent as the model"],
+		["plug", "#/integrations", "Chat API", "any app made for OpenAI or Anthropic, with the agent as the model"],
 		["team", null, "Another agent", "put it on a team: the lead calls it like a tool"],
 		["flow", "#/flows", "A flow", "as one step of a pipeline you lined up"],
-		["tools", "#/connect", "HTTP", "its tools can be called directly, without the chat"],
+		["tools", "#/integrations", "HTTP", "its tools can be called directly, without the chat"],
 		["save", null, "Its own project", "on its page, Take it: a project with a Dockerfile that runs anywhere"],
 	];
 
@@ -125,7 +129,8 @@ export async function homeView() {
 					h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
 					h("a", { class: "btn", href: "#/tool/new" }, icon("tools"), "New tool")),
 				live.length ? h("div", { class: "running" }, live.slice(0, 3).map((r) =>
-					h("a", { href: `#/play/${r.kind === "flow" ? "flow" : "agent"}/${encodeURIComponent(r.target)}` }, h("i"), r.target, h("small", {}, "running")))) : null),
+					h("a", { href: r.source === "crivo" ? `#/crivo/${encodeURIComponent(r.target)}` : `#/play/${r.kind === "flow" ? "flow" : "agent"}/${encodeURIComponent(r.target)}`, title: r.input || "" },
+						h("i"), r.target, h("span", { class: "run-ask" }, liveInput(r.input)), h("small", {}, liveSource(r.source))))) : null),
 			h("div", { class: "gauges" },
 				gauge(agents.length, tr("agents"), "#/agents"),
 				gauge(flows.length, tr("flows"), "#/flows"),
