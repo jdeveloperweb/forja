@@ -192,11 +192,11 @@ public class OpenAiCompatApi {
 		return out;
 	}
 
-	private record Prompted(String text, List<Media> images) {
+	record Prompted(String text, List<Media> images) {
 	}
 
 	/** The last user message; without a session, the conversation before it goes along as context. */
-	private static Prompted prompt(List<Map<String, Object>> messages, boolean agentRemembers) {
+	static Prompted prompt(List<Map<String, Object>> messages, boolean agentRemembers) {
 		int last = -1;
 		for (int i = messages.size() - 1; i >= 0; i--) {
 			if ("user".equals(messages.get(i).get("role"))) {
@@ -272,7 +272,7 @@ public class OpenAiCompatApi {
 		return value instanceof Number n ? n.intValue() : 0;
 	}
 
-	private boolean allowed(String auth) {
+	boolean allowed(String auth) {
 		if (this.apiKey == null || this.apiKey.isBlank()) {
 			return true;
 		}

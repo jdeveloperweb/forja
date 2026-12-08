@@ -81,7 +81,7 @@ public class StudioApi {
 	public StudioApi(AgentSpecStore agents, FlowStore flows, OllamaModels models, ToolCatalog catalog,
 			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
 			Confirmations confirmations, AgentRunner runner, Crivo crivo, ForjaProperties props,
-			dev.forja.tool.http.HttpTools httpTools) {
+			dev.forja.tool.http.HttpTools httpTools, dev.forja.tool.script.ScriptTools scripts) {
 		this.agents = agents;
 		this.flows = flows;
 		this.models = models;
@@ -96,6 +96,7 @@ public class StudioApi {
 		this.props = props;
 		this.export = new AgentExport(agents, catalog);
 		this.export.setKit(httpTools.store(), models::isRemote);
+		this.export.setScripts(n -> scripts.names().contains(n) ? scripts.find(n).map(dev.forja.tool.script.ScriptTools.Script::code) : java.util.Optional.empty());
 	}
 
 	/** Everything the workbench palette needs, in one call. */

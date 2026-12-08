@@ -13,6 +13,16 @@ export function setLang(l) {
 }
 
 const PT = {
+	"OpenAI format": "Formato OpenAI",
+	"Anthropic format": "Formato Anthropic",
+	"Tools over HTTP": "Ferramentas por HTTP",
+	"OpenAI SDKs, Open WebUI, n8n, LibreChat, Continue, Flowise, Gemini and Groq clients…": "SDKs da OpenAI, Open WebUI, n8n, LibreChat, Continue, Flowise, clientes do Gemini e do Groq…",
+	"Anthropic SDKs and apps made for Claude (Messages API)": "SDKs da Anthropic e apps feitos para o Claude (Messages API)",
+	"call any tool directly, without an agent": "chame qualquer ferramenta direto, sem agente",
+	" body: the tool's arguments as JSON": " corpo: os argumentos da ferramenta em JSON",
+	"Every tool function of this Forja, Java, HTTP or TypeScript, by its name.": "Toda função de ferramenta desta Forja, Java, HTTP ou TypeScript, pelo nome.",
+	"Forja speaks the API of the big paid providers. Any app, SDK or automation made for OpenAI or for Anthropic (Claude) talks to your agents: change the address and use the agent's name as the model. Tools, memory and teams keep working behind it.": "A Forja fala a API dos grandes provedores pagos. Qualquer app, SDK ou automação feito para a OpenAI ou para a Anthropic (Claude) conversa com seus agentes: troque o endereço e use o nome do agente como modelo. Ferramentas, memória e equipes continuam funcionando por trás.",
+	"set FORJA_PASSWORD (or forja.api-key): clients send it as their API key": "defina FORJA_PASSWORD (ou forja.api-key): os clientes mandam como chave de API",
 	"Call an API": "Chamar uma API",
 	"fetch + JSON": "fetch + JSON",
 	"Pure logic": "Lógica pura",
@@ -487,6 +497,8 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^\n\n— (.+), convertCurrency over HTTP$/, "\n\n— $1, convertCurrency por HTTP"],
+	[/^\n\n— (.+), through the Anthropic API$/, "\n\n— $1, pela API da Anthropic"],
 	[/^Loads · (\d+) tools: $/, "Carrega · $1 ferramentas: "],
 	[/^Line (\d+): (.+)$/, "Linha $1: $2"],
 	[/^Log · (\d+)$/, "Log · $1"],

@@ -442,45 +442,103 @@ async function keysPanel() {
 export async function connectView() {
 	await refresh();
 	const o = store.overview;
-	const base = `${location.origin}/forja/v1`;
+	const origin = location.origin;
+	const FORMATS = {
+		openai: { label: "OpenAI format", base: `${origin}/forja/v1`, hint: "OpenAI SDKs, Open WebUI, n8n, LibreChat, Continue, Flowise, Gemini and Groq clients…" },
+		anthropic: { label: "Anthropic format", base: `${origin}/forja/anthropic`, hint: "Anthropic SDKs and apps made for Claude (Messages API)" },
+		tools: { label: "Tools over HTTP", base: `${origin}/forja/api/tools/call`, hint: "call any tool directly, without an agent" },
+	};
+	let format = "openai";
 	let model = o.agents[0]?.name || "assistant";
 	const snippets = h("div", { class: "snips" });
+	const endpoint = h("div", { class: "endpoint card" });
 	const out = h("pre", { class: "yaml sees" }, tr("The answer shows up here."));
 	const ask = h("input", { class: "input", value: tr("Hi! In one sentence, what can you do?") });
+	const tabs = h("div", { class: "seg" });
+	const pickRow = h("div", { class: "row", style: { marginBottom: "12px" } });
+
+	function blocks() {
+		const f = FORMATS[format];
+		if (format === "openai") return [
+			["curl", `curl ${f.base}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -H "Authorization: Bearer forja" \\\n  -d '{\n    "model": "${model}",\n    "messages": [{"role": "user", "content": "Hi!"}]\n  }'`],
+			["Python", `from openai import OpenAI\n\nclient = OpenAI(base_url="${f.base}", api_key="forja")\n\nanswer = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "Hi!"}],\n    user="customer-42",  # the agent keeps this person's conversation\n)\nprint(answer.choices[0].message.content)`],
+			["JavaScript", `import OpenAI from "openai";\n\nconst client = new OpenAI({ baseURL: "${f.base}", apiKey: "forja" });\n\nconst stream = await client.chat.completions.create({\n  model: "${model}",\n  messages: [{ role: "user", content: "Hi!" }],\n  stream: true,\n});\nfor await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.content ?? "");`],
+			["Apps", `Open WebUI, n8n, LibreChat, Continue, Flowise…\n\nAdd an "OpenAI" (or "OpenAI-compatible") connection with:\n  Base URL: ${f.base}\n  API key:  forja  (or your password / forja.api-key)\nEvery agent shows up as a model; flows as flow:<name>.`],
+		];
+		if (format === "anthropic") return [
+			["curl", `curl ${f.base}/v1/messages \\\n  -H "Content-Type: application/json" \\\n  -H "x-api-key: forja" \\\n  -H "anthropic-version: 2023-06-01" \\\n  -d '{\n    "model": "${model}",\n    "max_tokens": 1024,\n    "messages": [{"role": "user", "content": "Hi!"}]\n  }'`],
+			["Python", `import anthropic\n\nclient = anthropic.Anthropic(base_url="${f.base}", api_key="forja")\n\nmessage = client.messages.create(\n    model="${model}",\n    max_tokens=1024,\n    metadata={"user_id": "customer-42"},  # the agent keeps this person's conversation\n    messages=[{"role": "user", "content": "Hi!"}],\n)\nprint(message.content[0].text)`],
+			["TypeScript", `import Anthropic from "@anthropic-ai/sdk";\n\nconst client = new Anthropic({ baseURL: "${f.base}", apiKey: "forja" });\n\nconst stream = client.messages.stream({\n  model: "${model}",\n  max_tokens: 1024,\n  messages: [{ role: "user", content: "Hi!" }],\n});\nstream.on("text", (text) => process.stdout.write(text));\nawait stream.finalMessage();`],
+			["Apps", `Apps and SDKs made for Claude:\n  Base URL: ${f.base}\n  API key:  forja  (or your password / forja.api-key)\nThe agent's name is the model; flows are flow:<name>.\nsystem is passed to the agent as extra instructions.`],
+		];
+		const fn = "convertCurrency";
+		return [
+			["curl", `curl ${f.base}/${fn} \\\n  -H "Content-Type: application/json" \\\n  -d '{"amount": 100, "from": "USD"}'`],
+			["Python", `import requests\n\nr = requests.post("${f.base}/${fn}", json={"amount": 100, "from": "USD"})\nprint(r.json()["result"])`],
+			["n8n", `HTTP Request node\n  Method: POST\n  URL:    ${f.base}/<toolName>\n  Body:   JSON with the tool's arguments\nThe answer is {"result": "...", "ms": 123}.`],
+		];
+	}
 
 	function render() {
-		const curl = `curl ${base}/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "model": "${model}",\n    "messages": [{"role": "user", "content": "Hi!"}]\n  }'`;
-		const py = `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}", api_key="forja")\n\nanswer = client.chat.completions.create(\n    model="${model}",\n    messages=[{"role": "user", "content": "Hi!"}],\n    user="customer-42",  # the agent keeps this person's conversation\n)\nprint(answer.choices[0].message.content)`;
-		const js = `import OpenAI from "openai";\n\nconst client = new OpenAI({ baseURL: "${base}", apiKey: "forja" });\n\nconst stream = await client.chat.completions.create({\n  model: "${model}",\n  messages: [{ role: "user", content: "Hi!" }],\n  stream: true,\n});\nfor await (const chunk of stream) process.stdout.write(chunk.choices[0]?.delta?.content ?? "");`;
-		const tools = `Open WebUI, n8n, LibreChat, Continue, Flowise…\n\nAdd an "OpenAI" connection with:\n  Base URL: ${base}\n  API key:  forja  (or your forja.api-key)\nEvery agent shows up as a model; flows as flow:<name>.`;
-		const blocks = [["curl", curl], ["Python", py], ["JavaScript", js], ["Apps", tools]];
-		snippets.replaceChildren(...blocks.map(([label, code]) => h("div", { class: "snip" },
-			h("div", { class: "snip-head" }, h("b", {}, label), h("button", { class: "btn ghost sm", onclick: () => copy(code, label) }, icon("clip"), "Copy")),
+		const f = FORMATS[format];
+		tabs.replaceChildren(...Object.entries(FORMATS).map(([k, v]) => h("a", { href: "#", class: k === format ? "on" : "", onclick: (e) => { e.preventDefault(); format = k; render(); } }, tr(v.label))));
+		const routes = format === "openai"
+			? [h("span", {}, h("code", {}, "GET /models"), tr(" lists agents and flows")), h("span", {}, h("code", {}, "POST /chat/completions"), tr(" with stream on or off")), h("span", {}, h("code", {}, "user"), tr(" or "), h("code", {}, "X-Forja-Session"), tr(" keeps a conversation"))]
+			: format === "anthropic"
+				? [h("span", {}, h("code", {}, "GET /v1/models"), tr(" lists agents and flows")), h("span", {}, h("code", {}, "POST /v1/messages"), tr(" with stream on or off")), h("span", {}, h("code", {}, "metadata.user_id"), tr(" keeps a conversation"))]
+				: [h("span", {}, h("code", {}, "POST /<toolName>"), tr(" body: the tool's arguments as JSON"))];
+		endpoint.replaceChildren(
+			h("div", { class: "eyebrow" }, tr("Base URL")),
+			h("div", { class: "row" }, h("code", { class: "big" }, f.base), h("button", { class: "btn sm", onclick: () => copy(f.base, "URL") }, icon("clip"), tr("Copy"))),
+			h("p", { class: "small muted", style: { margin: 0 } }, tr(f.hint)),
+			h("div", { class: "row small muted" }, ...routes));
+		pickRow.replaceChildren(...(format === "tools" ? [h("span", { class: "muted small" }, tr("Every tool function of this Forja, Java, HTTP or TypeScript, by its name."))]
+			: [h("span", { class: "muted" }, tr("Model:")), select]));
+		snippets.replaceChildren(...blocks().map(([label, code]) => h("div", { class: "snip" },
+			h("div", { class: "snip-head" }, h("b", {}, label), h("button", { class: "btn ghost sm", onclick: () => copy(code, label) }, icon("clip"), tr("Copy"))),
 			h("pre", {}, code))));
+	}
+
+	/** Reads a server-sent stream and hands each JSON data line to onData. */
+	async function readStream(res, onData) {
+		const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = "";
+		for (;;) {
+			const { value, done } = await reader.read();
+			if (done) break;
+			buf += dec.decode(value, { stream: true });
+			let cut;
+			while ((cut = buf.indexOf("\n\n")) >= 0) {
+				const line = buf.slice(0, cut).split("\n").find((l) => l.startsWith("data:"))?.slice(5).trim();
+				buf = buf.slice(cut + 2);
+				if (line && line !== "[DONE]") onData(JSON.parse(line));
+			}
+		}
 	}
 
 	async function tryIt() {
 		out.textContent = tr("Asking… (a local model may take a while the first time)");
 		const t0 = performance.now();
 		try {
-			const res = await fetch(`${base}/chat/completions`, { method: "POST", headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ model, messages: [{ role: "user", content: ask.value }], stream: true }) });
-			if (!res.ok) { out.textContent = (await res.json()).error?.message || res.statusText; return; }
-			const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = ""; out.textContent = "";
-			for (;;) {
-				const { value, done } = await reader.read();
-				if (done) break;
-				buf += dec.decode(value, { stream: true });
-				let cut;
-				while ((cut = buf.indexOf("\n\n")) >= 0) {
-					const line = buf.slice(0, cut).split("\n").find((l) => l.startsWith("data:"))?.slice(5).trim();
-					buf = buf.slice(cut + 2);
-					if (!line || line === "[DONE]") continue;
-					const j = JSON.parse(line);
-					out.textContent += j.choices?.[0]?.delta?.content || j.error?.message || "";
-				}
+			if (format === "tools") {
+				const r = await api.post("/tools/call/convertCurrency", { amount: 100, from: "USD" });
+				out.textContent = r.result;
+				out.append(h("span", { class: "muted" }, tr(`\n\n— ${fmtMs(performance.now() - t0)}, convertCurrency over HTTP`)));
+				return;
 			}
-			out.append(h("span", { class: "muted" }, tr(`\n\n— ${fmtMs(performance.now() - t0)}, through the OpenAI API`)));
+			const anthropic = format === "anthropic";
+			const res = anthropic
+				? await fetch(`${FORMATS.anthropic.base}/v1/messages`, { method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ model, max_tokens: 1024, stream: true, messages: [{ role: "user", content: ask.value }] }) })
+				: await fetch(`${FORMATS.openai.base}/chat/completions`, { method: "POST", headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ model, messages: [{ role: "user", content: ask.value }], stream: true }) });
+			if (!res.ok) { out.textContent = (await res.json()).error?.message || res.statusText; return; }
+			out.textContent = "";
+			await readStream(res, (j) => {
+				out.textContent += anthropic
+					? (j.type === "content_block_delta" ? j.delta?.text || "" : j.type === "error" ? j.error?.message || "" : "")
+					: j.choices?.[0]?.delta?.content || j.error?.message || "";
+			});
+			out.append(h("span", { class: "muted" }, tr(anthropic ? `\n\n— ${fmtMs(performance.now() - t0)}, through the Anthropic API` : `\n\n— ${fmtMs(performance.now() - t0)}, through the OpenAI API`)));
 		}
 		catch (e) { out.textContent = e.message; }
 	}
@@ -491,14 +549,11 @@ export async function connectView() {
 	render();
 	return h("div", { class: "page" },
 		head("Connect", "Plug your agents into anything",
-			"Forja speaks the OpenAI API. Any app, SDK or automation made for OpenAI can talk to your agents: change the address, use the agent's name as the model. Tools, memory and teams keep working behind it."),
-		h("div", { class: "endpoint card" },
-			h("div", { class: "eyebrow" }, "Base URL"),
-			h("div", { class: "row" }, h("code", { class: "big" }, base), h("button", { class: "btn sm", onclick: () => copy(base, "URL") }, icon("clip"), "Copy")),
-			h("div", { class: "row small muted" }, h("span", {}, h("code", {}, "GET /models"), " lists agents and flows"), h("span", {}, h("code", {}, "POST /chat/completions"), " with stream on or off"),
-				h("span", {}, h("code", {}, "user"), " or ", h("code", {}, "X-Forja-Session"), " keeps a conversation"))),
+			"Forja speaks the API of the big paid providers. Any app, SDK or automation made for OpenAI or for Anthropic (Claude) talks to your agents: change the address and use the agent's name as the model. Tools, memory and teams keep working behind it."),
+		tabs,
+		endpoint,
 		h("div", { class: "connect-grid" },
-			h("div", {}, h("div", { class: "row", style: { marginBottom: "12px" } }, h("span", { class: "muted" }, "Model:"), select), snippets),
+			h("div", {}, pickRow, snippets),
 			h("div", { class: "card pad try-live" },
 				h("b", {}, "Try the API from here"),
 				h("p", { class: "muted small" }, "This box calls the same endpoint any client would."),
@@ -508,5 +563,5 @@ export async function connectView() {
 				h("div", { class: "ways" },
 					h("a", { class: "way", href: "#/" }, swatch("data"), h("div", {}, h("b", {}, "Download an agent as a project"), h("small", {}, "on its page, tab Take it")), icon("save")),
 					h("div", { class: "way" }, swatch("agent"), h("div", {}, h("b", {}, "Embed it in Java"), h("small", {}, "add forja-studio and call AgentRunner")), icon("tools")),
-					h("div", { class: "way" }, swatch("mcp"), h("div", {}, h("b", {}, "Protect the API"), h("small", {}, "set forja.api-key: clients send it as Bearer")), icon("key"))))));
+					h("div", { class: "way" }, swatch("mcp"), h("div", {}, h("b", {}, "Protect the API"), h("small", {}, "set FORJA_PASSWORD (or forja.api-key): clients send it as their API key")), icon("key"))))));
 }

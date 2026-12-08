@@ -32,7 +32,7 @@ import dev.forja.tool.ToolCatalog;
 public class AgentExport {
 
 	/** Toolsets that ship with Forja: the exported project gets them for free. */
-	private static final Set<String> BUILT_IN = Set.of("clock", "web-search");
+	private static final Set<String> BUILT_IN = Set.of("clock", "web-search", "code-runner", "toolsmith");
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -53,6 +53,13 @@ public class AgentExport {
 	public void setKit(dev.forja.tool.http.HttpToolStore httpTools, java.util.function.Predicate<String> hosted) {
 		this.httpTools = httpTools;
 		this.hosted = hosted;
+	}
+
+	private java.util.function.Function<String, java.util.Optional<String>> scripts = n -> java.util.Optional.empty();
+
+	/** Tools written in TypeScript travel as their .ts file: the project runs them the same way. */
+	public void setScripts(java.util.function.Function<String, java.util.Optional<String>> scripts) {
+		this.scripts = scripts;
 	}
 
 	private boolean madeInStudio(String toolset) {
@@ -82,7 +89,11 @@ public class AgentExport {
 		}
 		files.put("src/main/java/app/Application.java", application(root));
 		for (String toolset : toolsets) {
-			if (madeInStudio(toolset)) {
+			java.util.Optional<String> script = this.scripts.apply(toolset);
+			if (script.isPresent()) {
+				files.put("tools/" + toolset + ".ts", script.get());
+			}
+			else if (madeInStudio(toolset)) {
 				files.put("tools/" + toolset + ".yaml", this.httpTools.toYaml(this.httpTools.find(toolset).get()));
 			}
 			else if (!BUILT_IN.contains(toolset)) {
@@ -91,7 +102,7 @@ public class AgentExport {
 		}
 		files.put("src/main/resources/application.yaml", properties());
 		files.put("pom.xml", pom(root));
-		files.put("Dockerfile", dockerfile());
+		files.put("Dockerfile", dockerfile(files.keySet().stream().anyMatch(f -> f.startsWith("tools/"))));
 		files.put("docker-compose.yml", compose(models));
 		return files;
 	}
@@ -403,7 +414,7 @@ public class AgentExport {
 				""".formatted(root.name());
 	}
 
-	private static String dockerfile() {
+	private static String dockerfile(boolean tools) {
 		return """
 				FROM maven:3.9-eclipse-temurin-21 AS build
 				WORKDIR /src
@@ -414,9 +425,9 @@ public class AgentExport {
 				WORKDIR /app
 				COPY --from=build /src/target/*.jar app.jar
 				COPY agents agents
-				EXPOSE 8080
+				%sEXPOSE 8080
 				ENTRYPOINT ["java", "-jar", "app.jar"]
-				""";
+				""".formatted(tools ? "COPY tools tools\n" : "");
 	}
 
 	private static String compose(Set<String> models) {

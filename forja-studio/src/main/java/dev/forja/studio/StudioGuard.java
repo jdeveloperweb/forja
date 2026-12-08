@@ -14,8 +14,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * With {@code forja.password} set, the Studio and its API ask for it (HTTP Basic, any user
- * name). The OpenAI-compatible API under {@code /forja/v1} keeps its own Bearer check, so
- * clients made for OpenAI still work.
+ * name). The OpenAI- and Anthropic-compatible APIs keep their own key check, so clients made
+ * for those providers still work.
  */
 class StudioGuard extends OncePerRequestFilter {
 
@@ -27,7 +27,8 @@ class StudioGuard extends OncePerRequestFilter {
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
-		return request.getRequestURI().startsWith(request.getContextPath() + "/forja/v1/");
+		String uri = request.getRequestURI().substring(request.getContextPath().length());
+		return uri.startsWith("/forja/v1/") || uri.startsWith("/forja/anthropic/v1/");
 	}
 
 	@Override
