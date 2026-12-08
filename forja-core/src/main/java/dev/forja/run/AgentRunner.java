@@ -424,6 +424,9 @@ public class AgentRunner {
 		 */
 		private volatile boolean holdText;
 
+		/** options.answer: code — the words wait until the end, and only the code goes out. */
+		private boolean codeOnly;
+
 		private final List<Map.Entry<String, String>> held = Collections.synchronizedList(new ArrayList<>());
 
 		/** The tools this agent must use before its answer counts (its options.mustUse). */
@@ -498,6 +501,7 @@ public class AgentRunner {
 					model = chooseModel(spec);
 					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
 					this.mustUse = spec.options().mustUse() == null ? List.of() : spec.options().mustUse();
+					this.codeOnly = spec.options().codeOnly();
 					this.answerLanguage = spec.answerLanguage(this.request.text());
 					if (this.request.session() != null) {
 						sessionId = sessionKey(spec.name(), this.request.session());
@@ -510,7 +514,7 @@ public class AgentRunner {
 				}
 				List<String> mustUse = this.mustUse;
 				for (int attempt = 1;; attempt++) {
-					this.holdText = !mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk);
+					this.holdText = this.codeOnly || (!mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk));
 					RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId,
 							attempt == 1 ? this.runId : this.runId + "-" + attempt);
 					try (AgentRun<String> run = agent.run(input, id)) {
@@ -572,6 +576,14 @@ public class AgentRunner {
 						continue;
 					}
 					break;
+				}
+				if (this.codeOnly && "completed".equals(status) && output != null) {
+					output = CodeAnswer.of(output);
+					synchronized (this.held) {
+						String path = this.held.isEmpty() ? "" : this.held.get(this.held.size() - 1).getKey();
+						this.held.clear();
+						this.held.add(Map.entry(path, output));
+					}
 				}
 				releaseText();
 			}

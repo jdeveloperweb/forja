@@ -92,15 +92,31 @@ public record AgentSpec(String name, String description, Models models, String i
 	 * one, Forja asks once more, saying which tool to use
 	 */
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)
-	public record Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse) {
+	/**
+	 * How the agent runs. {@code answer} is what its answer may hold: {@code text} (the default)
+	 * or {@code code}, for agents whose answer is only code: the words around the code blocks are
+	 * dropped, and so is the {@code return [{ case, got, expected }]} used to prove it.
+	 */
+	public record Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse,
+			String answer) {
 
-		public static final Options DEFAULT = new Options(0.2, 4096, 8, List.of());
+		public static final Options DEFAULT = new Options(0.2, 4096, 8, List.of(), "text");
 
 		public Options {
 			temperature = temperature == null ? 0.2 : temperature;
 			contextWindow = contextWindow == null || contextWindow < 1024 ? 4096 : contextWindow;
 			maxSteps = maxSteps == null || maxSteps < 1 ? 8 : maxSteps;
 			mustUse = mustUse == null ? List.of() : List.copyOf(mustUse);
+			answer = "code".equalsIgnoreCase(answer == null ? "" : answer.strip()) ? "code" : "text";
+		}
+
+		public Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse) {
+			this(temperature, contextWindow, maxSteps, mustUse, "text");
+		}
+
+		/** Whether the answer is code alone. */
+		public boolean codeOnly() {
+			return "code".equals(this.answer);
 		}
 
 	}

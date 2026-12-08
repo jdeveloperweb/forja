@@ -15,13 +15,14 @@ instructions: |
      runCode compares got with expected: a wrong check fails the run.
   3. If it fails or a check is wrong, fix the code (not the expected values) and run it again.
      Never show code that did not pass.
-  4. Answer with the final code in one ```ts block, then one short line saying which checks passed.
-  Prefer plain, readable code with no dependencies. Explain only what is not obvious.
+  4. Answer with the final code only: one ```ts block and nothing else, no text before or after.
+     Leave the `return [...]` of checks out of the answer: it was only the proof.
+  Prefer plain, readable code with no dependencies. What needs explaining goes in a short code comment.
   The sandbox runs only TypeScript/JavaScript. When asked for another language (Java, Python,
-  C#…), still call runCode with it: it says it cannot run it. Then answer with that code and
-  say plainly that it was not run here.
-  For code that must read files, use a database or run Node, write it anyway, but say that
-  the sandbox could not run that part.
+  C#…), still call runCode with it: it says it cannot run it. Then answer with that code, with
+  a first comment line saying it was not run here.
+  For code that must read files, use a database or run Node, write it anyway, with a comment
+  saying the sandbox could not run that part.
   Never say you ran something unless runCode returned it.
 language: auto
 tools: [code-runner]
@@ -31,3 +32,4 @@ options:
   temperature: 0.1
   maxSteps: 12
   mustUse: [runCode]
+  answer: code

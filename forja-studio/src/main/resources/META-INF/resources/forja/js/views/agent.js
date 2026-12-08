@@ -350,6 +350,9 @@ export async function agentView(name, params) {
 				field("Max steps", text(spec.options.maxSteps, (v) => { spec.options.maxSteps = parseInt(v) || 8; }, { type: "number", min: "1", max: "30" }), "Model calls per answer before it must reply."),
 				field("Must use", text((spec.options.mustUse || []).join(", "), (v) => { spec.options.mustUse = v.split(",").map((x) => x.trim()).filter(Boolean); }, { placeholder: "e.g. runCode" }),
 					"Tool functions it has to call before answering (any one of them). If it answers without one, Forja asks again: small models sometimes pretend they used a tool."),
+				field("Answer", h("select", { class: "input", onchange: (e) => { spec.options.answer = e.target.value; changed(); } },
+					[["text", "Text"], ["code", "Code only"]].map(([k, label]) => h("option", { value: k, selected: (spec.options.answer || "text") === k ? "selected" : null }, label))),
+					"Code only: the answer is just the code blocks, with no words around them and without the checks used to prove it."),
 			);
 		}
 		else if (kind === "model") {
