@@ -8,6 +8,7 @@ import { agentBlocks, loopStrip } from "./agent.js";
 import { createTrack } from "../track.js";
 import { traceLine, metaLine, usd } from "../trace.js";
 import { SHOWCASE } from "./home.js";
+import { renderInto } from "../md.js";
 
 const newSession = () => "s-" + Math.random().toString(36).slice(2, 10);
 const short = (v, n = 90) => { const x = String(v ?? "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
@@ -244,7 +245,7 @@ export async function playView(kind, name) {
 			case "tool.started": card("t:" + d.name, blockKind(d.block), d.block?.startsWith("team:") ? tr(`Asked ${d.block.slice(5)}`) : tr(`Used ${d.name}`), short(d.arguments), "hot"); break;
 			case "tool.completed": settle("t:" + d.name, "done", null, short(d.result), d.ms); break;
 			case "tool.failed": settle("t:" + d.name, "failed", null, d.error); break;
-			case "repair": card(null, "approve", tr("Repaired"), d.detail, "warn"); break;
+			case "repair": card(null, "approve", tr("Repaired"), tr(d.detail || ""), "warn"); break;
 			case "confirm.required": card(null, "approve", tr("Waiting for you"), d.tool, "warn"); break;
 			case "approve.required": card(null, "approve", tr("Waiting for you"), d.step, "warn"); break;
 			case "step.started": card("s:" + d.step, "agent", tr(`Step ${d.step}`), d.agent, "hot"); break;
@@ -278,7 +279,7 @@ export async function playView(kind, name) {
 				case "text":
 					draft += d.delta || "";
 					if (isFlow) { if (lastStep) track.text(lastStep, d.delta || ""); break; }
-					if (!sub) { answer.textContent = draft; answer.classList.remove("thinking"); loopAt("answer"); if (live) scroll(); }
+					if (!sub) { renderInto(answer, draft); answer.classList.remove("thinking"); loopAt("answer"); if (live) scroll(); }
 					break;
 				case "tool.started":
 					status(tr(`using ${d.name}`));
@@ -310,7 +311,7 @@ export async function playView(kind, name) {
 					if (isFlow && lastStep && e.type === "run.failed") track.fail(lastStep, d.error);
 					answer.classList.remove("thinking");
 					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error ? tr(d.error) : tr("The run failed."); }
-						else answer.textContent = d.output || draft || tr("(no answer)");
+						else if (d.output || draft) renderInto(answer, d.output || draft); else answer.textContent = tr("(no answer)");
 						bot.append(metaLine(d));
 						bot.append(h("button", { class: "btn ghost sm again", title: "Send the same message again, with the model picked in the lab", onclick: () => { if (running) return; input.value = text; send(); } }, icon("route"), "Ask again"));
 					summary.replaceChildren(h("span", {}, tr(`x-ray · ${traceBox.children.length} events · ${fmtMs(d.durationMs)}`)));

@@ -291,6 +291,10 @@ const PT = {
 	"Hi! In one sentence, what can you do?": "Oi! Em uma frase, o que você sabe fazer?",
 	"Apps": "Apps",
 	"Copy": "Copiar",
+	"Copied": "Copiado",
+	"Select and copy": "Selecione e copie",
+	"writing…": "escrevendo…",
+	"code": "código",
 	"Asking… (a local model may take a while the first time)": "Perguntando… (um modelo local pode demorar na primeira vez)",
 	"Connect": "Conectar",
 	"Plug your agents into anything": "Ligue seus agentes em qualquer coisa",
@@ -602,6 +606,7 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^answered without calling (.+): asked again$/, (m, t) => `respondeu sem chamar ${t.replace(/ or /g, " ou ")}: pediu de novo`],
 	[/^its own model · (.+)$/, "o modelo dele · $1"],
 	[/^lab · (.+)$/, "laboratório · $1"],
 	[/^Routed: (.+)$/, "Roteou: $1"],

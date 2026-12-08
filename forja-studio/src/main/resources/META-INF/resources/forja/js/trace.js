@@ -60,7 +60,7 @@ export function traceLine(e, top) {
 		case "tool.started": body = [h("b", {}, d.name), h("small", {}, tr(` ${short(d.arguments, 200)}`))]; kind = blockKind(d.block); break;
 		case "tool.completed": body = [tr(`${d.name} → `), h("small", {}, fmtMs(d.ms)), h("pre", {}, short(d.result, 600))]; kind = blockKind(d.block); break;
 		case "tool.failed": body = tr(`${d.name} failed: ${d.error}`); kind = "tools"; cls = "fail"; break;
-		case "repair": body = [h("b", {}, "repaired "), d.detail]; kind = "tools"; cls = "repair"; break;
+		case "repair": body = [h("b", {}, "repaired "), tr(d.detail || "")]; kind = "tools"; cls = "repair"; break;
 		case "confirm.required": body = [h("b", {}, "waiting for your approval: "), tr(`${d.tool} ${short(d.arguments, 200)}`)]; kind = "approve"; cls = "repair"; break;
 		case "approve.required": body = [h("b", {}, "waiting for your approval at "), d.step]; kind = "approve"; cls = "repair"; break;
 		case "approve.answered": body = tr(`${d.approved ? "approved" : "rejected"} ${d.comment ? "· " + d.comment : ""}`); kind = "approve"; break;
