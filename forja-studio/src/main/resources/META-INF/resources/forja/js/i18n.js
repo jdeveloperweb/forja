@@ -606,6 +606,9 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^last (.+) call failed: asked to fix it and run again$/, (m, t) => `a última chamada de ${t.replace(/ or /g, " ou ")} falhou: pediu para corrigir e rodar de novo`],
+	[/^Answered (\d+) times without calling (.+): the answer was not accepted\.$/, (m, n, t) => `Respondeu ${n} vezes sem chamar ${t.replace(/ or /g, " ou ")}: a resposta não foi aceita.`],
+	[/^The last (.+) call still failed after (\d+) tries: the answer was not accepted\.$/, (m, t, n) => `A última chamada de ${t.replace(/ or /g, " ou ")} ainda falhou depois de ${n} tentativas: a resposta não foi aceita.`],
 	[/^answered without calling (.+): asked again$/, (m, t) => `respondeu sem chamar ${t.replace(/ or /g, " ou ")}: pediu de novo`],
 	[/^its own model · (.+)$/, "o modelo dele · $1"],
 	[/^lab · (.+)$/, "laboratório · $1"],
