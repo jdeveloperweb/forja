@@ -28,6 +28,7 @@ const go = (hash, ask) => (e) => {
 export const SHOWCASE = {
 	coder: { tag: "writes code", ask: "Write a function that checks whether a Brazilian CPF is valid, and test it with a valid and an invalid one." },
 	toolsmith: { tag: "writes tools", ask: "Make a tool that looks up a Brazilian ZIP code (CEP) on viacep.com.br and returns street, city and state." },
+	agentsmith: { tag: "creates agents", ask: "Create an agent that converts amounts between currencies with today's rate, and answers in one line." },
 	researcher: { tag: "searches the web", ask: "What changed in the latest Java LTS? Cite your sources." },
 	assistant: { tag: "general", ask: "What time is it in Tokyo, and how many days until Christmas?" },
 	"editor-in-chief": { tag: "leads a team", ask: "Write a short post about why small teams should self-host their AI agents." },
@@ -99,7 +100,7 @@ export async function homeView() {
 	const local = (o.models || []).length - hosted;
 	const runs24 = stats.filter((s) => s.model !== "flow").reduce((n, s) => n + s.runs, 0);
 	const gauge = (n, label, href, cls) => h(href ? "a" : "div", { class: "gauge" + (cls ? " " + cls : ""), href }, h("b", {}, String(n)), h("span", {}, label));
-	const coders = agents.filter((a) => ["coder", "toolsmith"].includes(a.name));
+	const coders = agents.filter((a) => ["coder", "toolsmith", "agentsmith"].includes(a.name));
 
 	const parts = [
 		["model", "Brain", "the model: local on Ollama, or paid with your key"],
@@ -174,7 +175,7 @@ export async function homeView() {
 				h("span", { class: "more" }, flows.length === 1 ? "See the flow" : tr(`See the ${flows.length} flows`), icon("arrow")))),
 
 		coders.length ? [
-			h("div", { class: "section-head" }, h("h2", {}, "Agents that write code"), h("span", { class: "count" }, "they run it before they answer")),
+			h("div", { class: "section-head" }, h("h2", {}, "Agents that build for you"), h("span", { class: "count" }, "code, tools and new agents, checked before they answer")),
 			h("div", { class: "rack" }, coders.map(agentCard))] : null,
 
 		h("div", { class: "section-head" }, h("h2", {}, "How to talk to an agent")),

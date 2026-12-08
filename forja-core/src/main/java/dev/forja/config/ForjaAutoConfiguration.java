@@ -30,6 +30,7 @@ import dev.forja.tool.script.ScriptTools;
 import dev.forja.reliability.Confirmations;
 import dev.forja.run.AgentRunner;
 import dev.forja.run.RunStore;
+import dev.forja.spec.AgentSmith;
 import dev.forja.spec.AgentSpecStore;
 import dev.forja.tool.ToolCatalog;
 import dev.forja.tool.builtin.ClockTools;
@@ -116,6 +117,14 @@ public class ForjaAutoConfiguration {
 					new WebSearchTools(props.searxngUrl(), props.searchLanguage()));
 		}
 		return catalog;
+	}
+
+	/** The agentsmith toolset: lets an agent create other agents, checked against what is installed. */
+	@Bean
+	AgentSmith agentSmith(AgentSpecStore specs, ToolCatalog catalog, OllamaModels models, KnowledgeStore knowledge) {
+		AgentSmith smith = new AgentSmith(specs, catalog, models, knowledge);
+		catalog.register("agentsmith", "Create new agents: one responsibility, the right tools, checked before saving", smith);
+		return smith;
 	}
 
 	@Bean

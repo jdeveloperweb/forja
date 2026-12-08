@@ -32,7 +32,7 @@ import dev.forja.tool.ToolCatalog;
 public class AgentExport {
 
 	/** Toolsets that ship with Forja: the exported project gets them for free. */
-	private static final Set<String> BUILT_IN = Set.of("clock", "web-search", "code-runner", "toolsmith");
+	private static final Set<String> BUILT_IN = Set.of("clock", "web-search", "code-runner", "toolsmith", "agentsmith");
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 

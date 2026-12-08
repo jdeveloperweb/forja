@@ -134,6 +134,7 @@ Cada movimento acende na hora, num mapa do agente e numa faixa ao vivo: *lembrou
 - **Sem código:** aponte para qualquer API HTTP, mapeie os parâmetros e teste com dados reais.
 - **Em TypeScript:** qualquer lógica, num sandbox (GraalJS): chame APIs com `http`/`fetch`, guarde estado com `store`, leia chaves com `secret`, chame outras ferramentas e até pergunte a um modelo com `ask`. Tipos e erros são conferidos enquanto você digita.
 - **Escritas por IA:** descreva a ferramenta, um modelo escreve o arquivo, você testa e salva. O agente `toolsmith` faz isso numa conversa.
+- **Agentes criados por IA:** peça ao `agentsmith` "um agente que…": ele define uma responsabilidade só, escolhe as ferramentas e o modelo que existem de verdade, confere tudo e salva depois do seu "sim". Se faltar uma ferramenta, ele diz qual e o `toolsmith` escreve.
 
 <p align="center"><img src="docs/screenshots/typescript-tool.png" alt="Uma ferramenta TypeScript testada com dados reais" width="100%"></p>
 

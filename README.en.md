@@ -142,6 +142,7 @@ Every move lights up as it happens, on a map of the agent and on a live reel: *r
 - **No code:** point at any HTTP API, map the parameters, test it with real data.
 - **In TypeScript:** write any logic in a sandbox (GraalJS): call APIs with `http`/`fetch`, keep state with `store`, read keys with `secret`, call other tools, even ask a model with `ask`. Types and errors are checked as you type.
 - **Written by AI:** describe the tool, a model writes the file, you try it and save it. The `toolsmith` agent does this for you in a conversation.
+- **Agents created by AI:** ask `agentsmith` for "an agent that…": it settles on one responsibility, picks tools and a model that really exist, checks everything and saves after your "yes". If a tool is missing, it says which one, and `toolsmith` can write it.
 
 <p align="center"><img src="docs/screenshots/en/typescript-tool.png" alt="A TypeScript tool, checked as you type and tried with real data" width="100%"></p>
 
