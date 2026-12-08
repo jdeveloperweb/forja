@@ -1,6 +1,6 @@
 # Launch posts
 
-Ready to paste. Attach `docs/cover.png` (and a short screen recording of the Playground, if you have one).
+Ready to paste. Attach `docs/cover.png` (Portuguese, for LinkedIn) or `docs/cover-en.png` (English, for X, HN and Reddit), plus a short screen recording of the Playground if you have one.
 
 ---
 

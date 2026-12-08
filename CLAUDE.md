@@ -12,7 +12,7 @@ Java 21 (Corretto) · Spring Boot 4.2 · Spring AI 2.1.0 · Jackson 3 (`tools.ja
 forja-core      agentes, fluxos, memória, conhecimento, ferramentas, sandbox TypeScript, AgentRunner (o laço)
 forja-studio    UI do Studio (resources/META-INF/resources/forja), StudioApi, APIs compatíveis OpenAI e Anthropic
 examples/assistant  app de exemplo: 8 agentes (agents/*.yaml), fluxo write-a-post, tools/currency.ts, testes do Crivo
-docs/           cover.html/png (capa do README), screenshots/, launch-post.md (posts de lançamento)
+docs/           cover.html/png (capa em PT), cover-en.html/png (capa em EN), screenshots/ (PT) e screenshots/en/, launch-post.md (posts de lançamento)
 forja.sh / forja.ps1 / forja.cmd   sobe tudo com Docker Compose (Ollama, modelos, SearXNG, Studio, Caddy p/ HTTPS)
 ```
 
@@ -46,7 +46,7 @@ Dados locais (agentes editados, histórico, chaves) ficam em `examples/assistant
 - **APIs:** OpenAI `/forja/v1`, Anthropic `/forja/anthropic/v1/messages` (+ `/models`, stream SSE), ferramenta direta `POST /forja/api/tools/call/{fn}`. Chave = `forja.api-key` ou a senha.
 - **mustUse:** se o agente responde sem chamar a ferramenta exigida, o texto é segurado, descartado e ele é chamado de novo (evento `repair`). `runCode` sem código agora devolve erro em vez de "(nothing)".
 - **Docker:** `./forja.sh up` (Linux/macOS) / `forja up` (Windows), modo VPS com senha automática, `--domain` com HTTPS, `--gpu`, `status`, `logs`, `pull`, `password`, `update`, `down`.
-- **Divulgação:** README.md (inglês) e README.pt-BR.md com capa e capturas; `docs/launch-post.md` com LinkedIn (PT), thread X (EN), Show HN e Reddit.
+- **Divulgação:** o projeto é BR: README.md é o principal, em português (capa `docs/cover.png`, capturas em `docs/screenshots/`); README.en.md é a versão em inglês (`docs/cover-en.png`, `docs/screenshots/en/`). Capturas: Playwright com `localStorage forja.lang` = "pt" ou "en".
 
 ## Pendências e próximos passos
 

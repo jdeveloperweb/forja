@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<title>Forja cover</title>
+<title>Forja capa</title>
 <style>
 @font-face { font-family: "Plex"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/ibm-plex-sans-400.woff2); font-weight: 400; }
 @font-face { font-family: "Plex"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/ibm-plex-sans-600.woff2); font-weight: 600; }
@@ -16,7 +16,7 @@ body { width: 1280px; height: 640px; overflow: hidden; background: #0d0f12; colo
 .stage::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(circle, rgba(255, 255, 255, .07) 1px, transparent 1.3px); background-size: 24px 24px; z-index: -1; mask-image: linear-gradient(90deg, black, transparent 75%); }
 .brand { display: flex; align-items: center; gap: 12px; font: 500 14px/1 "Plex Mono"; letter-spacing: .18em; text-transform: uppercase; color: #ffb547; }
 .brand i { width: 12px; height: 12px; border-radius: 50%; background: #f0561d; box-shadow: 0 0 0 5px rgba(240, 86, 29, .25), 0 0 22px #ffb547; }
-h1 { font: 800 76px/.98 "Bricolage"; letter-spacing: -.035em; margin: 22px 0 22px; }
+h1 { font: 800 70px/.98 "Bricolage"; letter-spacing: -.035em; margin: 22px 0 22px; }
 h1 em { font-style: normal; background: linear-gradient(90deg, #ff6a2b, #ffb547); -webkit-background-clip: text; background-clip: text; color: transparent; }
 p { font-size: 21px; line-height: 1.45; color: #aeb6c0; max-width: 34ch; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
@@ -41,25 +41,25 @@ p { font-size: 21px; line-height: 1.45; color: #aeb6c0; max-width: 34ch; }
 <body>
 <div class="stage">
 	<div>
-		<div class="brand"><i></i>Forja · open-source agent studio</div>
-		<h1>Forge AI agents that <em>do the work</em></h1>
-		<p>Snap together a model, memory, tools and a team. Watch every step live. Ship it as one YAML file.</p>
+		<div class="brand"><i></i>Forja · estúdio open source de agentes</div>
+		<h1>Forje agentes de IA que <em>fazem o trabalho</em></h1>
+		<p>Encaixe modelo, memória, ferramentas e equipe. Veja cada passo ao vivo. Leve para produção num arquivo YAML.</p>
 		<div class="chips">
-			<span><b>●</b> Ollama, free &amp; local</span>
-			<span>OpenAI &amp; Anthropic APIs</span>
-			<span>tools in TypeScript</span>
-			<span>flows with human approval</span>
-			<span>docker · one command</span>
+			<span><b>●</b> Ollama, grátis e local</span>
+			<span>APIs OpenAI e Anthropic</span>
+			<span>ferramentas em TypeScript</span>
+			<span>fluxos com aprovação humana</span>
+			<span>docker · um comando</span>
 		</div>
 	</div>
 	<div class="ring">
 		<div class="dot"></div>
-		<div class="core"><b>the loop</b><small>until it knows</small></div>
-		<div class="st s1"><b>Think</b><code>qwen2.5:7b picks a tool</code></div>
-		<div class="st s2"><b>Act</b><code>convertCurrency(250)</code></div>
-		<div class="st s3"><b>Look</b><code>{ amount: 1423.22 }</code></div>
-		<div class="ask">"250 USD in BRL?"</div>
-		<div class="ans">R$ 1,423.22</div>
+		<div class="core"><b>o laço</b><small>até saber</small></div>
+		<div class="st s1"><b>Pensa</b><code>qwen2.5:7b escolhe a ferramenta</code></div>
+		<div class="st s2"><b>Age</b><code>convertCurrency(250)</code></div>
+		<div class="st s3"><b>Observa</b><code>{ amount: 1423.22 }</code></div>
+		<div class="ask">"250 dólares em reais?"</div>
+		<div class="ans">R$ 1.423,22</div>
 	</div>
 </div>
 </body>

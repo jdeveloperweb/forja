@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Forja cover</title>
+<style>
+@font-face { font-family: "Plex"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/ibm-plex-sans-400.woff2); font-weight: 400; }
+@font-face { font-family: "Plex"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/ibm-plex-sans-600.woff2); font-weight: 600; }
+@font-face { font-family: "Plex Mono"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/ibm-plex-mono-500.woff2); font-weight: 500; }
+@font-face { font-family: "Bricolage"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/bricolage-grotesque-800.woff2); font-weight: 800; }
+@font-face { font-family: "Bricolage"; src: url(../forja-studio/src/main/resources/META-INF/resources/forja/fonts/bricolage-grotesque-700.woff2); font-weight: 700; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 1280px; height: 640px; overflow: hidden; background: #0d0f12; color: #e9ecef; font-family: "Plex", sans-serif; }
+.stage { position: relative; width: 100%; height: 100%; padding: 64px 72px; display: grid; grid-template-columns: 1.15fr 1fr; gap: 40px; align-items: center; isolation: isolate; }
+.stage::before { content: ""; position: absolute; inset: auto -10% -70% 25%; height: 130%; background: radial-gradient(closest-side, rgba(240, 86, 29, .45), rgba(255, 181, 71, .12) 55%, transparent); filter: blur(12px); z-index: -1; }
+.stage::after { content: ""; position: absolute; inset: 0; background-image: radial-gradient(circle, rgba(255, 255, 255, .07) 1px, transparent 1.3px); background-size: 24px 24px; z-index: -1; mask-image: linear-gradient(90deg, black, transparent 75%); }
+.brand { display: flex; align-items: center; gap: 12px; font: 500 14px/1 "Plex Mono"; letter-spacing: .18em; text-transform: uppercase; color: #ffb547; }
+.brand i { width: 12px; height: 12px; border-radius: 50%; background: #f0561d; box-shadow: 0 0 0 5px rgba(240, 86, 29, .25), 0 0 22px #ffb547; }
+h1 { font: 800 76px/.98 "Bricolage"; letter-spacing: -.035em; margin: 22px 0 22px; }
+h1 em { font-style: normal; background: linear-gradient(90deg, #ff6a2b, #ffb547); -webkit-background-clip: text; background-clip: text; color: transparent; }
+p { font-size: 21px; line-height: 1.45; color: #aeb6c0; max-width: 34ch; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 30px; }
+.chips span { font: 500 13px/1 "Plex Mono"; padding: 8px 11px; border-radius: 20px; border: 1px solid #2d343c; background: rgba(22, 26, 31, .8); color: #d6dbe1; }
+.chips span b { color: #ffb547; font-weight: 500; }
+.ring { position: relative; width: 400px; height: 400px; margin: 0 auto; border-radius: 50%; border: 1.5px dashed #3a424c; }
+.ring .core { position: absolute; inset: 31%; border-radius: 50%; display: grid; place-content: center; text-align: center; gap: 6px; background: #161a1f; border: 1px solid #2d343c; }
+.ring .core b { font: 700 22px/1 "Bricolage"; }
+.ring .core small { font: 500 12px/1 "Plex Mono"; color: #8b939d; letter-spacing: .08em; text-transform: uppercase; }
+.dot { position: absolute; left: 50%; top: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: #f0561d; box-shadow: 0 0 0 6px rgba(240, 86, 29, .25), 0 0 26px #ffb547; transform-origin: 8px 208px; transform: rotate(52deg); }
+.st { position: absolute; width: 170px; padding: 12px 14px; border-radius: 12px; background: #161a1f; border: 1px solid #2d343c; border-top: 3px solid var(--k); transform: translate(-50%, -50%); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, .8); }
+.st b { display: block; font: 700 18px/1 "Bricolage"; color: var(--k); margin-bottom: 6px; }
+.st code { font: 500 12px/1.35 "Plex Mono"; color: #c4cad1; }
+.s1 { left: 50%; top: 0; --k: #6f95ff; }
+.s2 { left: 96%; top: 74%; --k: #e2a533; }
+.s3 { left: 4%; top: 74%; --k: #4cc289; }
+.ask, .ans { position: absolute; font: 500 13px/1.3 "Plex Mono"; padding: 9px 12px; border-radius: 10px; }
+.ask { left: -36px; top: 34%; border: 1px dashed #3a424c; color: #aeb6c0; }
+.ans { right: -40px; top: 34%; border: 1px solid #f0561d; color: #ffb59a; background: rgba(240, 86, 29, .08); }
+</style>
+</head>
+<body>
+<div class="stage">
+	<div>
+		<div class="brand"><i></i>Forja · open-source agent studio</div>
+		<h1>Forge AI agents that <em>do the work</em></h1>
+		<p>Snap together a model, memory, tools and a team. Watch every step live. Ship it as one YAML file.</p>
+		<div class="chips">
+			<span><b>●</b> Ollama, free &amp; local</span>
+			<span>OpenAI &amp; Anthropic APIs</span>
+			<span>tools in TypeScript</span>
+			<span>flows with human approval</span>
+			<span>docker · one command</span>
+		</div>
+	</div>
+	<div class="ring">
+		<div class="dot"></div>
+		<div class="core"><b>the loop</b><small>until it knows</small></div>
+		<div class="st s1"><b>Think</b><code>qwen2.5:7b picks a tool</code></div>
+		<div class="st s2"><b>Act</b><code>convertCurrency(250)</code></div>
+		<div class="st s3"><b>Look</b><code>{ amount: 1423.22 }</code></div>
+		<div class="ask">"250 USD in BRL?"</div>
+		<div class="ans">R$ 1,423.22</div>
+	</div>
+</div>
+</body>
+</html>

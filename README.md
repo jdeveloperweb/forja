@@ -1,65 +1,57 @@
 <p align="center">
-  <img src="docs/cover.png" alt="Forja: forge AI agents that do the work" width="100%">
+  <img src="docs/cover.png" alt="Forja: forje agentes de IA que fazem o trabalho" width="100%">
 </p>
 
 <p align="center">
-  <b>An open-source studio for AI agents that actually do things.</b><br>
-  Build them on screen, watch every step live, run them on free local models or on paid ones with your key,<br>
-  and put them in production behind the OpenAI or the Anthropic API, with one command.
+  <b>Um estúdio open source para agentes de IA que fazem coisas de verdade.</b><br>
+  Monte na tela, veja cada passo ao vivo, rode de graça em modelos locais ou em modelos pagos com a sua chave,<br>
+  e coloque em produção atrás da API da OpenAI ou da Anthropic, com um comando.
 </p>
 
 <p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#what-is-an-ai-agent">What is an agent?</a> ·
-  <a href="#what-you-get">Features</a> ·
-  <a href="#in-production">Production</a> ·
-  <a href="README.pt-BR.md">Português</a>
-</p>
-
-<p align="center">
-  <img alt="License" src="https://img.shields.io/badge/license-Apache--2.0-f0561d">
-  <img alt="Java 21" src="https://img.shields.io/badge/Java-21-14171b">
-  <img alt="Spring AI" src="https://img.shields.io/badge/Spring%20AI-2.1-2f7d55">
-  <img alt="Ollama" src="https://img.shields.io/badge/runs%20on-Ollama-2f5bbf">
-  <img alt="Docker" src="https://img.shields.io/badge/docker-one%20command-a26a00">
+  <a href="#subir">Subir</a> ·
+  <a href="#o-que-é-um-agente-de-ia">O que é um agente?</a> ·
+  <a href="#o-que-vem-nela">Recursos</a> ·
+  <a href="#em-produção">Produção</a> ·
+  <a href="README.en.md">English</a>
 </p>
 
 ---
 
-Most "AI agent" demos stop at a chat box. Forja is the workbench around it: you **snap a model, memory, tools, documents and a team together**, you **see each move the agent makes** (what it recalled, which model thought, which tool it called, what came back, what it cost), and when it works you **ship it**: as an API any app already speaks, as a Docker project, or inside your Java code.
+A maioria das demos de "agente de IA" para numa caixa de chat. A Forja é a bancada em volta dela: você **encaixa modelo, memória, ferramentas, documentos e equipe**, **vê cada movimento do agente** (o que lembrou, qual modelo pensou, qual ferramenta chamou, o que voltou, quanto custou) e, quando funciona, **leva para produção**: como uma API que os seus apps já falam, como um projeto Docker ou dentro do seu código Java.
 
-It runs **on your own machine for free** (Ollama + open models), and switches to **OpenAI, Anthropic, Gemini, Groq or OpenRouter** with your key whenever you want more power, agent by agent.
+Roda **na sua máquina, de graça** (Ollama com modelos abertos), e passa para **OpenAI, Anthropic, Gemini, Groq ou OpenRouter** com a sua chave quando você quiser mais força, agente por agente.
 
 ```bash
 git clone https://github.com/jdeveloperweb/forja.git && cd forja
-./forja.sh up            # Linux / macOS  ·  on Windows: forja up
+./forja.sh up            # Linux / macOS  ·  no Windows: forja up
 ```
 
-That's it. Ollama, the models, web search and the Studio come up, and the script prints where everything is.
+Só isso. Sobem o Ollama, os modelos, a busca na web e o Studio, e o script mostra onde está cada coisa.
 
-<p align="center"><img src="docs/screenshots/workbench.png" alt="The workbench explains what an agent is" width="100%"></p>
+<p align="center"><img src="docs/screenshots/workbench.png" alt="A bancada explica o que é um agente" width="100%"></p>
 
-## Quick start
+## Subir
 
-You only need Docker (the script installs it on a Linux server if it's missing).
+Precisa só do Docker (numa VPS Linux, o script instala se faltar).
 
-**On your computer**
+**No seu computador**
 
 ```bash
-./forja.sh up        # Linux and macOS
-forja up             # Windows (forja.cmd): starts Docker Desktop and opens the browser
+./forja.sh up        # Linux e macOS
+forja up             # Windows (forja.cmd): abre o Docker Desktop e o navegador sozinho
 ```
 
-The Studio opens at http://localhost:8080, reachable only from your machine, no password.
+O Studio abre em http://localhost:8080; só esta máquina acessa, sem senha.
 
-**On a VPS**
+**Numa VPS**
 
 ```bash
-./forja.sh up                              # open to the network, with a generated password
-./forja.sh up --domain agents.example.com  # with HTTPS (point the domain at the server first)
+./forja.sh up                                # aberto na rede, com senha gerada
+./forja.sh up --domain agentes.seusite.com   # com HTTPS (o domínio já apontando para o IP)
 ```
 
-On a server, Forja always starts with a password (user `forja`). At the end, `up` prints every address (the script speaks Portuguese for now; the Studio has English and Portuguese):
+Numa VPS, a Forja sempre sobe com senha (usuário `forja`). No fim, o `up` mostra:
 
 ```
   Forja no ar
@@ -74,87 +66,87 @@ On a server, Forja always starts with a password (user `forja`). At the end, `up
   Login              usuário: forja   senha: ••••••••••••
 ```
 
-The first run downloads about 5 GB of models. After that it starts in seconds.
+A primeira vez baixa uns 5 GB de modelos. Nas próximas, sobe em segundos.
 
-| Command | What it does |
+| Comando | O que faz |
 |---|---|
-| `up` | starts everything and prints the addresses (`--gpu`, `--port 9090`, `--domain …`, `--local`, `--public`) |
-| `status` | addresses, password and what is running |
-| `logs` | follows the Studio logs (`logs ollama` for Ollama's) |
-| `pull qwen2.5:14b` | downloads one more model; it shows up in Models & keys right away |
-| `password` | changes the password |
-| `update` | gets the new version and restarts, keeping agents, tools and conversations |
-| `down` | stops everything; nothing is lost |
+| `up` | sobe tudo e mostra os endereços (`--gpu`, `--port 9090`, `--domain …`, `--local`, `--public`) |
+| `status` | endereços, senha e o que está rodando |
+| `logs` | acompanha os logs do Studio (`logs ollama` para os do Ollama) |
+| `pull qwen2.5:14b` | baixa mais um modelo, que aparece na hora em Modelos e chaves |
+| `password` | troca a senha |
+| `update` | baixa a versão nova e sobe de novo, mantendo agentes, ferramentas e conversas |
+| `down` | para tudo; nada se perde |
 
-Needs 8 GB of RAM for a 7B model (16 GB for 14B) and 15 GB of disk. A GPU is optional: `up --gpu` on NVIDIA.
+Requisitos: 8 GB de RAM para um modelo de 7B (16 GB para o de 14B) e 15 GB de disco. GPU é opcional: `up --gpu` com placa NVIDIA.
 
-## What is an AI agent?
+## O que é um agente de IA?
 
-A chat model only writes text. **An agent gets a goal and works on it in a loop**: it thinks about what it needs, uses a tool, reads what came back, and goes around again until it has the answer.
+Um modelo de chat só escreve texto. **Um agente recebe um objetivo e trabalha nele num laço**: pensa no que precisa, usa uma ferramenta, lê o que voltou e dá outra volta até ter a resposta.
 
 ```
-you: "How much is 250 dollars in reais?"
-  think   → I need today's rate
-  act     → convertCurrency(250, "USD")
-  look    → { amount: 1423.22, currency: "BRL" }
-answer:   "250 dollars are about R$ 1,423.22 today."
+você: "Quanto é 250 dólares em reais?"
+  pensa    → preciso da cotação de hoje
+  age      → convertCurrency(250, "USD")
+  observa  → { amount: 1423.22, currency: "BRL" }
+resposta:  "250 dólares dão cerca de R$ 1.423,22 hoje."
 ```
 
-The model decides each step; Forja runs the tools, keeps the memory and shows you all of it. An agent has five parts, and the Studio lets you snap each one on:
+O modelo decide cada passo; a Forja roda as ferramentas, guarda a memória e mostra tudo. Um agente tem cinco partes, e o Studio deixa encaixar cada uma:
 
-| Part | What it is |
+| Parte | O que é |
 |---|---|
-| 🧠 **Brain** | the model: local on Ollama, or paid with your key. A small *router* model can send only the hard questions to a big one |
-| 💭 **Memory** | the conversation, plus long-term memories it saves and recalls about each person |
-| 🛠 **Hands** | tools: HTTP APIs, your TypeScript, web search, MCP servers, code execution |
-| 📚 **Documents** | your PDFs and pages, searched when it needs them (RAG) |
-| 👥 **Team** | other agents it can hand part of the work to |
+| 🧠 **Cérebro** | o modelo: local no Ollama, ou pago com a sua chave. Um modelo pequeno de *roteamento* pode mandar só as perguntas difíceis para um grande |
+| 💭 **Memória** | a conversa, mais as lembranças de longo prazo que ele guarda e consulta sobre cada pessoa |
+| 🛠 **Mãos** | ferramentas: APIs HTTP, o seu TypeScript, busca na web, servidores MCP, execução de código |
+| 📚 **Documentos** | seus PDFs e páginas, consultados quando ele precisa (RAG) |
+| 👥 **Equipe** | outros agentes para quem ele passa parte do trabalho |
 
-**Agent or flow?** An agent *decides the path* (good when the steps change with every request: support, research, code). A **flow** is a path *you* decide: agents one after the other, several side by side, and a human approving in the middle (good when the process is known and has to come out the same every time).
+**Agente ou fluxo?** O agente *decide o caminho* (bom quando os passos mudam a cada pedido: atendimento, pesquisa, código). O **fluxo** é um caminho que *você* decide: agentes um depois do outro, vários lado a lado, e uma pessoa aprovando no meio (bom quando o processo é conhecido e precisa sair igual toda vez).
 
-## What you get
+## O que vem nela
 
-### 🎛 A studio to build agents, not a config file to guess
+### 🎛 Um estúdio para montar agentes, não um arquivo de configuração para adivinhar
 
-<p align="center"><img src="docs/screenshots/agent-editor.png" alt="The agent editor: snap on a brain, memory, tools and a team" width="100%"></p>
-Pick a template, snap on the parts, write the instructions, and it's saved as one readable YAML file:
+<p align="center"><img src="docs/screenshots/agent-editor.png" alt="O editor de agentes" width="100%"></p>
+Escolha um modelo pronto, encaixe as partes, escreva as instruções, e tudo vira um arquivo YAML legível:
 
 ```yaml
 name: coder
-description: Writes TypeScript and runs it in a sandbox before answering.
+description: Escreve TypeScript e roda num sandbox antes de responder.
 models:
   chat: qwen2.5:7b
 tools: [code-runner]
 options:
   temperature: 0.1
-  mustUse: [runCode]      # it has to run the code before answering
+  mustUse: [runCode]      # ele tem que rodar o código antes de responder
 instructions: |
-  You are a careful programmer. Write the code, run it with runCode,
-  fix it until it works, then answer with the final code.
+  Você é um programador cuidadoso. Escreva o código, rode com runCode,
+  corrija até funcionar e responda com o código final.
 ```
 
-### 🔴 A playground where you watch it work
-Every move lights up as it happens, on a map of the agent and on a live reel: *recalled 3 memories → qwen2.5 thinking → used `searchWeb` → read the result → answered*, with the time, tokens and cost of each step. Try the same question on another model in one click (the agent stays as it is), and when you like it, **Take it live** is right there.
+### 🔴 Um Playground onde você vê ele trabalhar
+Cada movimento acende na hora, num mapa do agente e numa faixa ao vivo: *lembrou 3 coisas → qwen2.5 pensando → usou `searchWeb` → leu o resultado → respondeu*, com tempo, tokens e custo de cada passo. Teste a mesma pergunta em outro modelo com um clique (o agente continua como está) e, quando gostar, o **Levar para produção** está ali do lado.
 
-<p align="center"><img src="docs/screenshots/playground.png" alt="The playground: the agent map and the live reel" width="100%"></p>
+<p align="center"><img src="docs/screenshots/playground.png" alt="O Playground: o mapa do agente e a faixa ao vivo" width="100%"></p>
 
-### 🛠 Tools with total freedom
-- **No code:** point at any HTTP API, map the parameters, test it with real data.
-- **In TypeScript:** write any logic in a sandbox (GraalJS): call APIs with `http`/`fetch`, keep state with `store`, read keys with `secret`, call other tools, even ask a model with `ask`. Types and errors are checked as you type.
-- **Written by AI:** describe the tool, a model writes the file, you try it and save it. The `toolsmith` agent does this for you in a conversation.
+### 🛠 Ferramentas com liberdade total
+- **Sem código:** aponte para qualquer API HTTP, mapeie os parâmetros e teste com dados reais.
+- **Em TypeScript:** qualquer lógica, num sandbox (GraalJS): chame APIs com `http`/`fetch`, guarde estado com `store`, leia chaves com `secret`, chame outras ferramentas e até pergunte a um modelo com `ask`. Tipos e erros são conferidos enquanto você digita.
+- **Escritas por IA:** descreva a ferramenta, um modelo escreve o arquivo, você testa e salva. O agente `toolsmith` faz isso numa conversa.
 
-<p align="center"><img src="docs/screenshots/typescript-tool.png" alt="A TypeScript tool, checked as you type and tried with real data" width="100%"></p>
+<p align="center"><img src="docs/screenshots/typescript-tool.png" alt="Uma ferramenta TypeScript testada com dados reais" width="100%"></p>
 
 ```ts
-toolset({ description: "Money: today's exchange rates" });
+toolset({ description: "Dinheiro: cotações do dia" });
 
 tool({
   name: "convertCurrency",
-  description: "Converts an amount between currencies at today's rate",
+  description: "Converte um valor entre moedas pela cotação de hoje",
   params: {
-    amount: "number: the amount to convert",
-    from: "string: ISO code it is in, e.g. USD",
-    to: "string?: ISO code to convert to; BRL when left out",
+    amount: "number: o valor a converter",
+    from: "string: código ISO da moeda, ex.: USD",
+    to: "string?: código ISO de destino; BRL quando omitido",
   },
   run({ amount, from, to = "BRL" }) {
     const r = http.get(`https://open.er-api.com/v6/latest/${from}`);
@@ -164,82 +156,82 @@ tool({
 });
 ```
 
-### 🔀 Flows with a human in the loop
-Line agents up: research → write → review → **you approve** → publish. The run waits for your yes (up to 24 h), with the diff of what changed.
+### 🔀 Fluxos com uma pessoa no meio
+Enfileire agentes: pesquisa → texto → revisão → **você aprova** → publica. A execução espera o seu sim (até 24 h), mostrando o que mudou.
 
-### 🧪 Crivo: test before you ship
-A set of questions with what a good answer must contain. Run it against several models, compare quality, speed and cost, and pick with numbers instead of vibes.
+### 🧪 Crivo: teste antes de publicar
+Um conjunto de perguntas com o que uma boa resposta precisa ter. Rode contra vários modelos, compare qualidade, velocidade e custo, e escolha com números em vez de palpite.
 
-### 🔌 Speaks the APIs your apps already use
+### 🔌 Fala as APIs que os seus apps já usam
 
-| Endpoint | For |
+| Endereço | Para |
 |---|---|
-| `/forja/v1` | anything made for **OpenAI**: SDKs, Open WebUI, n8n, LibreChat, Continue, Flowise… |
-| `/forja/anthropic` | anything made for **Anthropic / Claude**: SDKs and apps using the Messages API |
-| `/forja/api/tools/call/{name}` | call any tool directly, without an agent |
+| `/forja/v1` | tudo que foi feito para a **OpenAI**: SDKs, Open WebUI, n8n, LibreChat, Continue, Flowise… |
+| `/forja/anthropic` | tudo que foi feito para a **Anthropic / Claude**: SDKs e apps da Messages API |
+| `/forja/api/tools/call/{nome}` | chamar qualquer ferramenta direto, sem agente |
 
-The agent's name is the model (`flow:<name>` for a flow). Tools, memory and teams keep working behind it.
+O nome do agente é o modelo (`flow:<nome>` para um fluxo). Ferramentas, memória e equipe continuam funcionando por trás.
 
-<p align="center"><img src="docs/screenshots/connect.png" alt="Connect: OpenAI format, Anthropic format and tools over HTTP" width="100%"></p>
+<p align="center"><img src="docs/screenshots/connect.png" alt="Conectar: formato OpenAI, formato Anthropic e ferramentas por HTTP" width="100%"></p>
 
 ```python
 from openai import OpenAI
-client = OpenAI(base_url="http://localhost:8080/forja/v1", api_key="YOUR_PASSWORD")
-r = client.chat.completions.create(model="assistant", user="customer-42",
-    messages=[{"role": "user", "content": "What do I have to do today?"}])
+client = OpenAI(base_url="http://localhost:8080/forja/v1", api_key="SUA_SENHA")
+r = client.chat.completions.create(model="assistant", user="cliente-42",
+    messages=[{"role": "user", "content": "O que eu tenho para fazer hoje?"}])
 print(r.choices[0].message.content)
 ```
 
 ```python
 import anthropic
-client = anthropic.Anthropic(base_url="http://localhost:8080/forja/anthropic", api_key="YOUR_PASSWORD")
-m = client.messages.create(model="assistant", max_tokens=1024, metadata={"user_id": "customer-42"},
-    messages=[{"role": "user", "content": "What do I have to do today?"}])
+client = anthropic.Anthropic(base_url="http://localhost:8080/forja/anthropic", api_key="SUA_SENHA")
+m = client.messages.create(model="assistant", max_tokens=1024, metadata={"user_id": "cliente-42"},
+    messages=[{"role": "user", "content": "O que eu tenho para fazer hoje?"}])
 print(m.content[0].text)
 ```
 
-### 🛡 Made for small models that misbehave
-Local models are free but sloppy. Forja repairs broken tool calls, asks you before risky actions (`confirm: [sendMessage]`), and with `mustUse` it catches an agent that *says* it ran something without running it, and makes it do it for real.
+### 🛡 Feita para modelos pequenos que erram
+Modelos locais são de graça, mas desleixados. A Forja conserta chamadas de ferramenta quebradas, pede a sua confirmação antes de ações arriscadas (`confirm: [sendMessage]`) e, com `mustUse`, pega o agente que *diz* que rodou algo sem rodar, e faz ele rodar de verdade.
 
-## Use it every day
+## No dia a dia
 
-- **Personal assistant:** notes, tasks with dates, reminders and messages, remembering how you like things done.
-- **Support on your own docs:** drop the PDFs in Knowledge; the agent searches them and answers from what it found.
-- **Coding helper:** `coder` writes TypeScript and runs it before answering, so the code you get works.
-- **Your own tools in minutes:** "look up a company by tax ID", "check an order in our ERP": ask `toolsmith`, try it with real data, give it to any agent.
-- **Content pipeline:** the `write-a-post` flow researches, drafts, reviews and waits for your approval.
-- **Inside your automations:** n8n, Zapier or a cron job call an agent through the OpenAI API, or a tool directly over HTTP.
+- **Assistente pessoal:** notas, tarefas com data, lembretes e mensagens, lembrando como você gosta das coisas.
+- **Atendimento com os seus documentos:** jogue os PDFs em Conhecimento; o agente consulta e responde a partir deles.
+- **Ajudante de código:** o `coder` escreve TypeScript e roda antes de responder, então o código que chega funciona.
+- **Suas ferramentas em minutos:** "consultar empresa pelo CNPJ", "ver um pedido no nosso ERP": peça ao `toolsmith`, teste com dados reais e dê a qualquer agente.
+- **Esteira de conteúdo:** o fluxo `write-a-post` pesquisa, escreve, revisa e espera a sua aprovação.
+- **Dentro das suas automações:** n8n, Zapier ou um cron chamam um agente pela API da OpenAI, ou uma ferramenta direto por HTTP.
 
-## In production
+## Em produção
 
-- **One command on any VPS:** `./forja.sh up --domain agents.example.com` gives you HTTPS (Caddy), a password on the Studio and an API key for clients.
-- **Behind your product:** your backend calls `/forja/v1` or `/forja/anthropic` with the official SDKs. Send `user` (OpenAI) or `metadata.user_id` (Anthropic) and each customer keeps their own conversation and memories.
-- **Mix free and paid:** keep the everyday agents on local models and give the hard ones a paid model, each with its own key. Every run records its tokens and cost.
-- **Take an agent anywhere:** on its page, *Take it anywhere* downloads a standalone project (YAML + Dockerfile + its TypeScript tools).
-- **Embed it in Java:** add `forja-studio` to a Spring Boot app and call `AgentRunner`. Your own `@Toolset` classes become tools the agents can use.
-- **Keep the data:** everything lives in two Docker volumes (`forja` for agents, tools, keys and history in SQLite; `ollama` for models). `update` keeps both.
+- **Um comando em qualquer VPS:** `./forja.sh up --domain agentes.seusite.com` dá HTTPS (Caddy), senha no Studio e chave de API para os clientes.
+- **Atrás do seu produto:** o seu backend chama `/forja/v1` ou `/forja/anthropic` com os SDKs oficiais. Mande `user` (OpenAI) ou `metadata.user_id` (Anthropic) e cada cliente fica com a própria conversa e memória.
+- **Misture grátis e pago:** deixe os agentes do dia a dia em modelos locais e dê um modelo pago só aos difíceis, cada um com a sua chave. Cada execução registra tokens e custo.
+- **Leve um agente para qualquer lugar:** na página dele, *Levar* baixa um projeto que roda sozinho (YAML + Dockerfile + as ferramentas TypeScript).
+- **Embuta em Java:** adicione o `forja-studio` numa aplicação Spring Boot e chame o `AgentRunner`. As suas classes `@Toolset` viram ferramentas dos agentes.
+- **Seus dados ficam com você:** tudo mora em dois volumes Docker (`forja` para agentes, ferramentas, chaves e histórico em SQLite; `ollama` para os modelos). O `update` mantém os dois.
 
-## How it's built
+## Como é feita
 
-Java 21 · Spring Boot 4 · [Spring AI](https://spring.io/projects/spring-ai) 2.1 (agents, tool calling, sessions, MCP) · Ollama · SQLite · GraalJS for TypeScript tools · a dependency-free vanilla JS Studio.
+Java 21 · Spring Boot 4 · [Spring AI](https://spring.io/projects/spring-ai) 2.1 (agentes, chamada de ferramentas, sessões, MCP) · Ollama · SQLite · GraalJS para as ferramentas TypeScript · um Studio em JavaScript puro, sem dependências.
 
 ```
-forja-core      agents, flows, memory, knowledge, tools, the TypeScript sandbox, the run loop
-forja-studio    the Studio UI, its API, and the OpenAI / Anthropic compatible endpoints
-examples/       a ready-to-run app with 8 agents, a flow, tools and Crivo test sets
+forja-core      agentes, fluxos, memória, conhecimento, ferramentas, o sandbox TypeScript, o laço de execução
+forja-studio    a interface do Studio, a API dela e os endereços compatíveis com OpenAI / Anthropic
+examples/       um app pronto com 8 agentes, um fluxo, ferramentas e testes do Crivo
 ```
 
-**Without Docker** (Java 21 and an Ollama running):
+**Sem Docker** (Java 21 e um Ollama rodando):
 
 ```bash
 mvn -q install -DskipTests
 cd examples/assistant && java -jar target/forja-example-assistant-*.jar
 ```
 
-## Contributing
+## Contribuir
 
-Issues and pull requests are welcome. Good first contributions: a new example agent, a TypeScript tool for a public API, a translation of the Studio, a Crivo test set for your language. Run `mvn test` before opening a PR.
+Issues e pull requests são bem-vindos. Boas primeiras contribuições: um agente de exemplo novo, uma ferramenta TypeScript para uma API pública, a tradução do Studio, um conjunto de testes do Crivo no seu idioma. Rode `mvn test` antes de abrir o PR.
 
-## License
+## Licença
 
-[Apache-2.0](LICENSE). Use it, change it, sell what you build with it.
+[Apache-2.0](LICENSE). Use, modifique e venda o que você construir com ela.
