@@ -134,6 +134,9 @@ public class AgentRunner {
 
 	private final Map<String, AgentRun<String>> active = new ConcurrentHashMap<>();
 
+	/** How long the human step of a flow waits for an answer before the run stops. */
+	static final Duration APPROVAL_WAIT = Duration.ofHours(24);
+
 	/** Runs still going, with every event so far, so a viewer that left can come back. */
 	private final Map<String, Live> live = new ConcurrentHashMap<>();
 
@@ -625,7 +628,8 @@ public class AgentRunner {
 					String id = AgentRunner.this.approvals.open();
 					emit(ctx.getPath(), "approve.required", Map.of("id", id, "step", step.id(), "question",
 							step.question() == null ? "Continue?" : step.question(), "content", previous));
-					Approvals.Answer answer = AgentRunner.this.approvals.await(id, Duration.ofMinutes(30));
+					// the person may leave and come back much later: the run waits for them
+					Approvals.Answer answer = AgentRunner.this.approvals.await(id, APPROVAL_WAIT);
 					emit(ctx.getPath(), "approve.answered",
 							Map.of("step", step.id(), "approved", answer.approved(), "comment", answer.comment()));
 					if (!answer.approved()) {

@@ -227,7 +227,7 @@ export async function playView(kind, name) {
 					if (!isFlow) { canvas.heat("core", e.type === "run.completed" ? "done" : "failed"); loopAt(null); }
 					if (isFlow && lastStep && e.type === "run.failed") track.fail(lastStep, d.error);
 					answer.classList.remove("thinking");
-					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error || tr("The run failed."); }
+					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error ? tr(d.error) : tr("The run failed."); }
 					else answer.textContent = d.output || draft || tr("(no answer)");
 					bot.append(metaLine(d));
 					summary.replaceChildren(h("span", {}, tr(`x-ray · ${traceBox.children.length} events · ${fmtMs(d.durationMs)}`)));
@@ -305,7 +305,7 @@ export async function playView(kind, name) {
 	function replay(record, trace) {
 		const view = present(record.input, [], false);
 		trace.forEach(view.on);
-		if (!view.finished()) view.fail(record.error || tr("The run did not finish."));
+		if (!view.finished()) view.fail(record.error ? tr(record.error) : tr("The run did not finish."));
 		track?.settle();
 		view.close();
 	}

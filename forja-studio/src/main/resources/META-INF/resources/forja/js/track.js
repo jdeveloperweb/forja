@@ -71,7 +71,9 @@ export function createTrack(flow, agents) {
 		const diff = wordDiff(before.output.trim(), x.output.trim());
 		if (!diff) return;
 		const kept = diff.filter(([op]) => op === "=").reduce((n, [, t]) => n + words(t), 0);
-		if (kept < words(before.output) * 0.5) return; // a new text, not an edit of the old one
+		// an edit keeps most of the old text and adds little of its own; a writer working from
+		// notes makes a new text, and a diff of the two would only be noise
+		if (kept < words(before.output) * 0.6 || kept < words(x.output) * 0.85) return;
 		const cut = diff.filter(([op]) => op === "-").reduce((n, [, t]) => n + words(t), 0);
 		const added = diff.filter(([op]) => op === "+").reduce((n, [, t]) => n + words(t), 0);
 		const head = h("div", { class: "changes-head" }, h("b", {}, tr(`changes against ${before.li.querySelector("h3").textContent}`)),
@@ -144,7 +146,7 @@ export function createTrack(flow, agents) {
 		},
 		/** A run that ended mid-way (history, or cancelled): steps still lit are not working any more. */
 		settle() { for (const x of st.values()) if (x.li.classList.contains("hot") || x.li.classList.contains("wait")) set([...st.entries()].find(([, v]) => v === x)[0], null, "not finished"); },
-		fail(id, error) { const x = set(id, "failed", "failed"); if (x && error) { x.out.textContent = error; x.out.classList.remove("hidden"); } },
+		fail(id, error) { const x = set(id, "failed", "failed"); if (x && error) { x.out.textContent = tr(error); x.out.classList.remove("hidden"); } },
 		stop() { clearInterval(timer); timer = null; },
 	};
 }
