@@ -19,9 +19,9 @@ import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.RestClient;
 
 /**
- * The open-weight models served by Ollama: what is installed, what each one can do
- * (tools, vision, embedding), what is loaded in memory right now, and a {@link ChatModel}
- * per model name.
+ * Every model an agent can use: the open-weight ones Ollama serves (what is installed,
+ * what each can do, what is loaded in memory right now) and the hosted ones of the
+ * {@link Providers}, named {@code provider/model}. One {@link ChatModel} per name.
  */
 public class OllamaModels {
 
@@ -53,8 +53,24 @@ public class OllamaModels {
 		this.rest = RestClient.builder().baseUrl(baseUrl).build();
 	}
 
+	private Providers providers;
+
 	public String baseUrl() {
 		return this.baseUrl;
+	}
+
+	public void setProviders(Providers providers) {
+		this.providers = providers;
+	}
+
+	/** A hosted model, paid per token, rather than one of the local Ollama. */
+	public boolean isRemote(String model) {
+		return this.providers != null && this.providers.owns(model);
+	}
+
+	/** What a call to a hosted model cost, in US dollars, when its provider has prices. */
+	public Double cost(String model, int promptTokens, int completionTokens) {
+		return this.providers == null ? null : this.providers.cost(model, promptTokens, completionTokens);
 	}
 
 	/**
@@ -62,6 +78,9 @@ public class OllamaModels {
 	 * AI Agent, so the model only proposes tool calls.
 	 */
 	public ChatModel chat(String model, double temperature, int contextWindow) {
+		if (isRemote(model)) {
+			return this.providers.chat(model, temperature);
+		}
 		String key = model + "|" + temperature + "|" + contextWindow;
 		return this.chatModels.computeIfAbsent(key, k -> OllamaChatModel.builder()
 			.ollamaApi(this.api)
@@ -87,7 +106,7 @@ public class OllamaModels {
 			return null;
 		}
 		try {
-			boolean installed = list().stream()
+			boolean installed = local().stream()
 				.anyMatch(m -> m.name().equals(model) || m.name().equals(model + ":latest"));
 			return installed ? embedding(model) : null;
 		}
@@ -96,8 +115,20 @@ public class OllamaModels {
 		}
 	}
 
-	/** Installed models, biggest last, with their capabilities and whether they are loaded. */
+	/** Hosted models first, then the installed ones, biggest last. */
 	public List<ModelInfo> list() {
+		List<ModelInfo> all = new ArrayList<>(this.providers == null ? List.of() : this.providers.models());
+		try {
+			all.addAll(local());
+		}
+		catch (RuntimeException ex) {
+			// Ollama is down: the hosted models still work
+		}
+		return all;
+	}
+
+	/** Installed models, biggest last, with their capabilities and whether they are loaded. */
+	public List<ModelInfo> local() {
 		Map<String, Object> tags = get("/api/tags");
 		Set<String> loaded = loadedModels();
 		List<ModelInfo> models = new ArrayList<>();
@@ -107,7 +138,7 @@ public class OllamaModels {
 			models.add(new ModelInfo(name, ((Number) m.getOrDefault("size", 0L)).longValue(),
 					(String) details.getOrDefault("parameter_size", ""),
 					(String) details.getOrDefault("quantization_level", ""),
-					(String) details.getOrDefault("family", ""), capabilities(name), loaded.contains(name)));
+					(String) details.getOrDefault("family", ""), capabilities(name), loaded.contains(name), null));
 		}
 		models.sort(Comparator.comparingLong(ModelInfo::size));
 		return models;
@@ -115,6 +146,9 @@ public class OllamaModels {
 
 	/** What Ollama says a model can do: completion, tools, vision, embedding, thinking... */
 	public Set<String> capabilities(String model) {
+		if (isRemote(model)) {
+			return Set.of("completion", "tools", "vision");
+		}
 		Set<String> known = this.capabilities.get(model);
 		if (known != null) {
 			return known;
@@ -189,8 +223,9 @@ public class OllamaModels {
 		return value instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
 	}
 
+	/** A model; {@code provider} is null for the local ones Ollama serves. */
 	public record ModelInfo(String name, long size, String parameters, String quantization, String family,
-			Set<String> capabilities, boolean loaded) {
+			Set<String> capabilities, boolean loaded, String provider) {
 	}
 
 }

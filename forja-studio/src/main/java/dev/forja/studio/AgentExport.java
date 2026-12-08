@@ -40,9 +40,23 @@ public class AgentExport {
 
 	private final ToolCatalog catalog;
 
+	private dev.forja.tool.http.HttpToolStore httpTools;
+
+	private java.util.function.Predicate<String> hosted = m -> false;
+
 	public AgentExport(AgentSpecStore agents, ToolCatalog catalog) {
 		this.agents = agents;
 		this.catalog = catalog;
+	}
+
+	/** Tools made in the Studio travel as their YAML; hosted models are not pulled into Ollama. */
+	public void setKit(dev.forja.tool.http.HttpToolStore httpTools, java.util.function.Predicate<String> hosted) {
+		this.httpTools = httpTools;
+		this.hosted = hosted;
+	}
+
+	private boolean madeInStudio(String toolset) {
+		return this.httpTools != null && this.httpTools.find(toolset).isPresent();
 	}
 
 	/** Path to content, in the order a reader should open them. */
@@ -60,6 +74,7 @@ public class AgentExport {
 			}
 			toolsets.addAll(a.tools());
 		}
+		models.removeIf(this.hosted);
 		Map<String, String> files = new LinkedHashMap<>();
 		files.put("README.md", readme(root, crew, models, toolsets, portuguese));
 		for (AgentSpec a : crew) {
@@ -67,7 +82,10 @@ public class AgentExport {
 		}
 		files.put("src/main/java/app/Application.java", application(root));
 		for (String toolset : toolsets) {
-			if (!BUILT_IN.contains(toolset)) {
+			if (madeInStudio(toolset)) {
+				files.put("tools/" + toolset + ".yaml", this.httpTools.toYaml(this.httpTools.find(toolset).get()));
+			}
+			else if (!BUILT_IN.contains(toolset)) {
 				files.put("src/main/java/app/" + className(toolset) + ".java", stub(toolset));
 			}
 		}
@@ -113,7 +131,7 @@ public class AgentExport {
 			boolean pt) {
 		StringBuilder pulls = new StringBuilder();
 		models.forEach(m -> pulls.append("ollama pull ").append(m).append('\n'));
-		List<String> custom = toolsets.stream().filter(t -> !BUILT_IN.contains(t)).toList();
+		List<String> custom = toolsets.stream().filter(t -> !BUILT_IN.contains(t) && !madeInStudio(t)).toList();
 		String stubs = custom.isEmpty() ? ""
 				: (pt ? "\n## Ferramentas para implementar\n\nO agente usa ferramentas que eram do app de origem: "
 						+ "os arquivos abaixo trazem os métodos com a mesma assinatura, prontos para você preencher.\n\n"
@@ -339,6 +357,7 @@ public class AgentExport {
 				  keep-alive: 30m
 				  embedding-model: ${FORJA_EMBEDDING_MODEL:nomic-embed-text}
 				  zone: ${TZ:America/Sao_Paulo}
+				  tools-dir: tools
 				""";
 	}
 

@@ -61,3 +61,20 @@ CREATE TABLE IF NOT EXISTS forja_crivo (
 	run_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS forja_crivo_agent ON forja_crivo(agent, run_at);
+
+CREATE TABLE IF NOT EXISTS forja_secrets (
+	name TEXT PRIMARY KEY,
+	value TEXT NOT NULL,
+	updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS forja_providers (
+	name TEXT PRIMARY KEY,
+	kind TEXT NOT NULL,
+	base_url TEXT,
+	key_ref TEXT,
+	models TEXT,
+	price_in REAL,
+	price_out REAL,
+	updated_at INTEGER NOT NULL
+);

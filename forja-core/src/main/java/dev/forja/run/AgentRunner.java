@@ -377,6 +377,9 @@ public class AgentRunner {
 
 		private int repairs;
 
+		/** What the hosted models of this run cost, when their providers have prices. */
+		private double costUsd;
+
 		private final Live live;
 
 		Execution(Request request, Consumer<ForjaEvent> sink) {
@@ -482,6 +485,9 @@ public class AgentRunner {
 			end.put("modelCalls", this.modelCalls);
 			end.put("toolCalls", this.toolCalls);
 			end.put("repairs", this.repairs);
+			if (this.costUsd > 0) {
+				end.put("costUsd", this.costUsd);
+			}
 			end.put("tokensPerSecond", this.writeMs == 0 ? 0 : round(this.completionTokens * 1000.0 / this.writeMs));
 			emit("", "completed".equals(status) ? "run.completed" : "run.failed", end);
 			try {
@@ -794,7 +800,8 @@ public class AgentRunner {
 					// cold means Ollama must first load it into memory: on a CPU box that is the slow part
 					boolean warm;
 					try {
-						warm = AgentRunner.this.models.loadedModels().contains(model);
+						warm = AgentRunner.this.models.isRemote(model)
+								|| AgentRunner.this.models.loadedModels().contains(model);
 					}
 					catch (RuntimeException ex) {
 						warm = true;
@@ -848,6 +855,13 @@ public class AgentRunner {
 					data.put("promptTokens", in);
 					data.put("completionTokens", out);
 					data.put("toolCalls", calls);
+					Double cost = AgentRunner.this.models.cost(this.agentModels.getOrDefault(agent, ""), in, out);
+					if (cost != null) {
+						data.put("costUsd", cost);
+						synchronized (this) {
+							this.costUsd += cost;
+						}
+					}
 					long speedMs = timed ? writeMs : ms;
 					data.put("tokensPerSecond", speedMs == 0 ? 0 : round(out * 1000.0 / speedMs));
 					if (timed && beforeMs >= 0) {

@@ -74,6 +74,11 @@ export function traceLine(e, top) {
 	return h("div", { class: "ev " + cls }, h("span", { class: "t" }, fmtMs(e.t)), i, h("div", { class: "w" }, who, body));
 }
 
+/** Dollars with as many decimals as a fraction of a cent needs. */
+export function usd(v) {
+	return v >= 0.01 ? "US$ " + v.toFixed(2) : v >= 0.0001 ? "US$ " + v.toFixed(4) : "< US$ 0.0001";
+}
+
 export function metaLine(d) {
 	if (!d) return null;
 	return h("div", { class: "meta" },
@@ -84,6 +89,7 @@ export function metaLine(d) {
 		d.tokensPerSecond ? h("span", {}, h("b", {}, d.tokensPerSecond), " tok/s") : null,
 		h("span", {}, h("b", {}, d.toolCalls), " tool calls"),
 		d.repairs ? h("span", { style: { color: "var(--ember)" } }, h("b", {}, d.repairs), " repairs") : null,
+		d.costUsd ? h("span", { title: "What the hosted model charged for this answer" }, h("b", {}, usd(d.costUsd)), " cost") : null,
 	);
 }
 

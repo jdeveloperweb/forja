@@ -80,7 +80,8 @@ public class StudioApi {
 
 	public StudioApi(AgentSpecStore agents, FlowStore flows, OllamaModels models, ToolCatalog catalog,
 			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
-			Confirmations confirmations, AgentRunner runner, Crivo crivo, ForjaProperties props) {
+			Confirmations confirmations, AgentRunner runner, Crivo crivo, ForjaProperties props,
+			dev.forja.tool.http.HttpTools httpTools) {
 		this.agents = agents;
 		this.flows = flows;
 		this.models = models;
@@ -94,6 +95,7 @@ public class StudioApi {
 		this.crivo = crivo;
 		this.props = props;
 		this.export = new AgentExport(agents, catalog);
+		this.export.setKit(httpTools.store(), models::isRemote);
 	}
 
 	/** Everything the workbench palette needs, in one call. */
@@ -102,7 +104,7 @@ public class StudioApi {
 		Map<String, Object> out = new LinkedHashMap<>();
 		boolean up = this.models.reachable();
 		out.put("ollama", Map.of("url", this.props.ollamaUrl(), "reachable", up));
-		out.put("models", up ? this.models.list() : List.of());
+		out.put("models", this.models.list());
 		out.put("toolsets", this.catalog.toolsets()
 			.stream()
 			.map(t -> Map.of("name", t.name(), "description", t.description(), "tools", t.tools()))

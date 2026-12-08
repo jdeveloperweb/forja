@@ -21,6 +21,10 @@ import dev.forja.knowledge.KnowledgeStore;
 import dev.forja.mcp.McpConnections;
 import dev.forja.memory.MemoryStore;
 import dev.forja.model.OllamaModels;
+import dev.forja.model.Providers;
+import dev.forja.secret.Secrets;
+import dev.forja.tool.http.HttpToolStore;
+import dev.forja.tool.http.HttpTools;
 import dev.forja.reliability.Confirmations;
 import dev.forja.run.AgentRunner;
 import dev.forja.run.RunStore;
@@ -69,8 +73,25 @@ public class ForjaAutoConfiguration {
 	}
 
 	@Bean
-	OllamaModels ollamaModels(ForjaProperties props) {
-		return new OllamaModels(props.ollamaUrl(), props.keepAlive());
+	Secrets forjaSecrets(ForjaDatabase db) {
+		return new Secrets(db.jdbc());
+	}
+
+	@Bean
+	Providers forjaProviders(ForjaDatabase db, Secrets secrets) {
+		return new Providers(db.jdbc(), secrets);
+	}
+
+	@Bean
+	OllamaModels ollamaModels(ForjaProperties props, Providers providers) {
+		OllamaModels models = new OllamaModels(props.ollamaUrl(), props.keepAlive());
+		models.setProviders(providers);
+		return models;
+	}
+
+	@Bean
+	HttpTools httpTools(ForjaProperties props, ToolCatalog catalog, Secrets secrets) {
+		return new HttpTools(new HttpToolStore(Path.of(props.toolsDir())), catalog, secrets);
 	}
 
 	@Bean

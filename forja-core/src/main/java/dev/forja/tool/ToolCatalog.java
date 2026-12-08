@@ -27,20 +27,29 @@ public class ToolCatalog {
 		});
 	}
 
-	public void register(String name, String description, Object bean) {
+	public synchronized void register(String name, String description, Object bean) {
 		ToolCallback[] callbacks = MethodToolCallbackProvider.builder().toolObjects(bean).build().getToolCallbacks();
-		this.toolsets.put(name, new Entry(name, description, List.of(callbacks)));
+		this.toolsets.put(name, new Entry(name, description, List.of(callbacks), "code"));
 	}
 
-	public List<Entry> toolsets() {
+	/** A toolset made of ready callbacks, such as a tool made in the Studio ({@code source} http). */
+	public synchronized void register(String name, String description, List<ToolCallback> callbacks, String source) {
+		this.toolsets.put(name, new Entry(name, description, List.copyOf(callbacks), source));
+	}
+
+	public synchronized void remove(String name) {
+		this.toolsets.remove(name);
+	}
+
+	public synchronized List<Entry> toolsets() {
 		return List.copyOf(this.toolsets.values());
 	}
 
-	public boolean has(String toolset) {
+	public synchronized boolean has(String toolset) {
 		return this.toolsets.containsKey(toolset);
 	}
 
-	public List<ToolCallback> callbacks(List<String> names) {
+	public synchronized List<ToolCallback> callbacks(List<String> names) {
 		List<ToolCallback> callbacks = new ArrayList<>();
 		for (String name : names) {
 			Entry entry = this.toolsets.get(name);
@@ -51,7 +60,8 @@ public class ToolCatalog {
 		return callbacks;
 	}
 
-	public record Entry(String name, String description, List<ToolCallback> callbacks) {
+	/** A toolset; {@code source} says where it comes from: code (a {@link Toolset} bean) or http (the Studio). */
+	public record Entry(String name, String description, List<ToolCallback> callbacks, String source) {
 
 		public List<ToolInfo> tools() {
 			return this.callbacks.stream()

@@ -1,0 +1,21 @@
+name: weather
+description: "Current weather at a place, from Open-Meteo (no key needed). Give the\
+  \ latitude and longitude."
+method: GET
+url: "https://api.open-meteo.com/v1/forecast?latitude={{latitude}}&longitude={{longitude}}&current=temperature_2m,wind_speed_10m,weather_code"
+headers: {}
+body: null
+params:
+  - name: latitude
+    type: number
+    description: Latitude of the place
+    required: true
+    example: -22.9
+  - name: longitude
+    type: number
+    description: Longitude of the place
+    required: true
+    example: -43.2
+pick: current
+maxChars: 4000
+timeoutSeconds: 20
