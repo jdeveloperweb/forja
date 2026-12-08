@@ -107,6 +107,8 @@ a { color: inherit; }
 :focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
 h1, h2, h3, h4 { margin: 0; }
 .eyebrow { font: 500 10.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
+/* a section label never touches the box under it */
+h4.eyebrow { margin-bottom: 10px; }
 .mono { font-family: var(--mono); }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
@@ -260,6 +262,8 @@ table.tbl tr.click:hover td { background: var(--surface-2); }
 .inspector .what { margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); font-size: 13px; color: var(--muted); line-height: 1.5; }
 .inspector .what b { color: var(--ink); display: block; font: 700 15px/1.2 var(--display); margin-bottom: 4px; }
 .yaml { margin: 0; font: 12.5px/1.65 var(--mono); white-space: pre-wrap; background: var(--rail); color: #d7dde4; border-radius: 10px; padding: 14px 16px; overflow: auto; }
+textarea.input.yaml { background: var(--rail); color: #d7dde4; border-color: var(--rail); caret-color: #ffb547; white-space: pre; overflow: auto; }
+textarea.input.yaml:focus { border-color: #ffb547; }
 .yaml .k { color: #ffb547; }
 .yaml .c { color: #6f7882; }
 .lines { font: 800 36px/1 var(--display); }
