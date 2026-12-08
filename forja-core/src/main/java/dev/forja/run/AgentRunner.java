@@ -100,6 +100,63 @@ public class AgentRunner {
 
 	private static final int MAX_TOOL_RESULT = 1500;
 
+	/** Tries an agent gets to make its mustUse tool pass before its answer is refused. */
+	private static final int MUST_USE_ATTEMPTS = 3;
+
+	private static final java.util.regex.Pattern TOOL_VERDICT = java.util.regex.Pattern
+		.compile("(?m)^(Returned: \\(nothing|Returned:|Error\\b|Failed\\b|Does not load|Cannot run:|Loads\\.)");
+
+	/**
+	 * Whether a tool's text result says it worked. The last verdict line counts ("Returned:", "Loads.",
+	 * or "Error", "Failed", "Does not load"); a run that returned nothing proves nothing. "Cannot run:"
+	 * means the tool can never check that code (another language): the agent may answer, saying so.
+	 */
+	static boolean passed(String result) {
+		java.util.regex.Matcher m = TOOL_VERDICT.matcher(unquote(result));
+		String last = null;
+		while (m.find()) {
+			last = m.group(1);
+		}
+		return last == null || last.equals("Returned:") || last.equals("Loads.") || last.equals("Cannot run:");
+	}
+
+	/** A tool's text comes back as a JSON string ("\"Returned: …\\n…\""): this gives the text itself. */
+	static String unquote(String result) {
+		if (result == null) {
+			return "";
+		}
+		String r = result.strip();
+		if (r.length() < 2 || r.charAt(0) != '"' || r.charAt(r.length() - 1) != '"') {
+			return result;
+		}
+		StringBuilder out = new StringBuilder(r.length());
+		for (int i = 1; i < r.length() - 1; i++) {
+			char c = r.charAt(i);
+			if (c != '\\' || i + 1 >= r.length() - 1) {
+				out.append(c);
+				continue;
+			}
+			char e = r.charAt(++i);
+			switch (e) {
+				case 'n' -> out.append('\n');
+				case 't' -> out.append('\t');
+				case 'r' -> out.append('\r');
+				case 'u' -> {
+					if (i + 4 < r.length() - 1) {
+						out.append((char) Integer.parseInt(r.substring(i + 1, i + 5), 16));
+						i += 4;
+					}
+				}
+				default -> out.append(e);
+			}
+		}
+		return out.toString();
+	}
+
+	private static String clip(String s, int n) {
+		return s == null ? "" : s.length() > n ? s.substring(0, n) + "…" : s;
+	}
+
 	private static final int MAX_DEPTH = 3;
 
 	private final AgentSpecStore specs;
@@ -369,6 +426,18 @@ public class AgentRunner {
 
 		private final List<Map.Entry<String, String>> held = Collections.synchronizedList(new ArrayList<>());
 
+		/** The tools this agent must use before its answer counts (its options.mustUse). */
+		private List<String> mustUse = List.of();
+
+		/** The language the answer must be in, when known: repeated when the agent is asked again. */
+		private String answerLanguage;
+
+		/** How the last call to a mustUse tool went: null when none was made yet. */
+		private volatile Boolean mustUseOk;
+
+		/** What the last failing mustUse call said, to hand back to the agent when it is asked again. */
+		private volatile String mustUseFeedback = "";
+
 		private String topAgent;
 
 		private long ttft;
@@ -411,7 +480,6 @@ public class AgentRunner {
 			try {
 				Agent<String, String> agent;
 				String sessionId = null;
-				List<String> mustUse = List.of();
 				if (this.request.flow() != null) {
 					FlowSpec flow = AgentRunner.this.flows.find(this.request.flow())
 						.orElseThrow(() -> new IllegalArgumentException("No flow named '" + this.request.flow() + "'"));
@@ -429,7 +497,8 @@ public class AgentRunner {
 							this.request.session() == null ? "" : this.request.session()));
 					model = chooseModel(spec);
 					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
-					mustUse = spec.options().mustUse();
+					this.mustUse = spec.options().mustUse() == null ? List.of() : spec.options().mustUse();
+					this.answerLanguage = spec.answerLanguage(this.request.text());
 					if (this.request.session() != null) {
 						sessionId = sessionKey(spec.name(), this.request.session());
 					}
@@ -439,8 +508,9 @@ public class AgentRunner {
 				if (!this.request.images().isEmpty()) {
 					input += "\n[attached: " + this.request.images().size() + " image(s)]";
 				}
+				List<String> mustUse = this.mustUse;
 				for (int attempt = 1;; attempt++) {
-					this.holdText = attempt == 1 && !mustUse.isEmpty();
+					this.holdText = !mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk);
 					RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId,
 							attempt == 1 ? this.runId : this.runId + "-" + attempt);
 					try (AgentRun<String> run = agent.run(input, id)) {
@@ -464,20 +534,32 @@ public class AgentRunner {
 							}
 						}
 					}
-					if (attempt == 1 && "completed".equals(status) && !mustUse.isEmpty()
-							&& mustUse.stream().noneMatch(this.usedTools::contains)) {
-						// it answered as if it had used the tool: drop that answer and ask again, once
+					if ("completed".equals(status) && !mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk)) {
+						// the answer only counts once the required tool ran and its last call passed
 						String tools = String.join(" or ", mustUse);
+						boolean never = this.mustUseOk == null;
+						this.held.clear();
+						output = null;
+						status = "failed";
+						if (attempt >= MUST_USE_ATTEMPTS) {
+							error = never
+									? "Answered " + attempt + " times without calling " + tools + ": the answer was not accepted."
+									: "The last " + tools + " call still failed after " + attempt + " tries: the answer was not accepted.";
+							break;
+						}
 						synchronized (this) {
 							this.repairs++;
 						}
-						this.held.clear();
-						emit("", "repair", Map.of("kind", "must-use", "detail",
-								"answered without calling " + tools + ": asked again"));
-						input = this.request.text() + "\n\n[Forja] Your last answer did not call " + tools
-								+ ". Call it now and answer only from its real result.";
-						output = null;
-						status = "failed";
+						emit("", "repair", Map.of("kind", "must-use", "detail", never
+								? "answered without calling " + tools + ": asked again"
+								: "last " + tools + " call failed: asked to fix it and run again"));
+						input = this.request.text() + "\n\n" + (never
+								? "[Forja] Your last answer did not call " + tools
+										+ ". Your next reply must be a call to " + tools + ", not text: call it now, then answer only from its real result."
+								: "[Forja] Your last " + tools + " call failed:\n" + clip(this.mustUseFeedback, 800)
+										+ "\nFix it, call " + tools + " again with the fixed version, and answer only after"
+										+ " it passes, showing exactly what passed.")
+								+ (this.answerLanguage == null ? "" : " Answer in " + this.answerLanguage + ".");
 						continue;
 					}
 					break;
@@ -808,7 +890,7 @@ public class AgentRunner {
 						: "\n\nThe user attached image(s), but you cannot see images: say so.");
 			}
 			// last, so even a small model still has it in mind when it writes the answer
-			out.append("\n\n").append(spec.languageRule());
+			out.append("\n\n").append(spec.languageRule(this.request.text()));
 			return out.toString();
 		}
 
@@ -821,6 +903,24 @@ public class AgentRunner {
 				return n.longValue() / 1_000_000;
 			}
 			return -1;
+		}
+
+		/**
+		 * Records how a call to a mustUse tool went. A failure holds the words that follow (the agent
+		 * still owes a passing call); a pass lets them out.
+		 */
+		private void mustUseResult(String tool, boolean ok, String said) {
+			if (!this.mustUse.contains(tool)) {
+				return;
+			}
+			this.mustUseOk = ok;
+			if (ok) {
+				releaseText();
+			}
+			else {
+				this.mustUseFeedback = unquote(said);
+				this.holdText = true;
+			}
 		}
 
 		/** The words held while a mustUse tool was owed go out, in order. */
@@ -932,13 +1032,16 @@ public class AgentRunner {
 						this.toolCalls++;
 					}
 					this.usedTools.add(e.name());
-					releaseText();
+					if (!Boolean.FALSE.equals(this.mustUseOk)) {
+						releaseText();
+					}
 					this.toolStarted.put(path + e.name(), now);
 					emit(path, "tool.started",
 							Map.of("name", e.name(), "arguments", nullToEmpty(e.arguments()), "block", block(agent, e.name())));
 				}
 				case ToolCallCompletedEvent e -> {
 					String result = nullToEmpty(e.result());
+					mustUseResult(e.name(), passed(result), result);
 					emit(path, "tool.completed", Map.of("name", e.name(), "block", block(agent, e.name()), "ms",
 							now - this.toolStarted.getOrDefault(path + e.name(), now), "result",
 							result.length() > MAX_TOOL_RESULT ? result.substring(0, MAX_TOOL_RESULT) + "…" : result));
@@ -947,6 +1050,7 @@ public class AgentRunner {
 					synchronized (this) {
 						this.toolErrors++;
 					}
+					mustUseResult(e.name(), false, message(e.error()));
 					emit(path, "tool.failed", Map.of("name", e.name(), "error", message(e.error())));
 				}
 				case RepairEvent e -> {

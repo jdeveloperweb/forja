@@ -111,11 +111,29 @@ public record AgentSpec(String name, String description, Models models, String i
 
 	/** The rule appended to the system prompt so the model answers in the right language. */
 	public String languageRule() {
-		if (this.language == null || this.language.isBlank() || this.language.equalsIgnoreCase("auto")) {
+		return languageRule(null);
+	}
+
+	/**
+	 * The language rule for one message. With {@code auto}, the language is read from what the
+	 * user wrote and named outright: a small model follows "answer in Portuguese" far better than
+	 * "answer in the user's language".
+	 */
+	public String languageRule(String userText) {
+		String name = answerLanguage(userText);
+		if (name == null) {
 			return "Always answer in the same language as the user's last message, even when these instructions or tool results are in another language.";
 		}
-		String name = LANGUAGES.getOrDefault(this.language, this.language);
-		return "Always answer in " + name + ", even when the user, these instructions or tool results use another language.";
+		return "The user writes in " + name + ". Always answer in " + name
+				+ ", even when these instructions, the code or tool results are in another language.";
+	}
+
+	/** The language the answer must be in, by name; null when auto and the message does not tell. */
+	public String answerLanguage(String userText) {
+		if (this.language == null || this.language.isBlank() || this.language.equalsIgnoreCase("auto")) {
+			return Languages.detect(userText);
+		}
+		return LANGUAGES.getOrDefault(this.language, this.language);
 	}
 
 	/** The tools that need a human "yes" before they run. */

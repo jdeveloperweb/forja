@@ -16,6 +16,29 @@ public final class CodeTools {
 	private CodeTools() {
 	}
 
+	private static final java.util.regex.Pattern JAVA = java.util.regex.Pattern
+		.compile("(?m)\\bpublic\\s+(static\\s+)?(class|void)\\b|System\\.out\\.print|^\\s*import\\s+java\\.|\\bString\\[\\]\\s+args");
+
+	private static final java.util.regex.Pattern PYTHON = java.util.regex.Pattern
+		.compile("(?m)^\\s*def\\s+\\w+\\s*\\(.*\\)\\s*:|^\\s*print\\s*\\(.*\\)\\s*$(?![\\s\\S]*[;{}])|^\\s*from\\s+\\w+\\s+import\\s|^if\\s+__name__\\s*==");
+
+	private static final java.util.regex.Pattern CSHARP = java.util.regex.Pattern
+		.compile("Console\\.Write(Line)?\\s*\\(|^\\s*using\\s+System\\s*;", java.util.regex.Pattern.MULTILINE);
+
+	/** The language a snippet is written in, when it is clearly one the sandbox cannot run. */
+	static String otherLanguage(String code) {
+		if (JAVA.matcher(code).find()) {
+			return "Java";
+		}
+		if (CSHARP.matcher(code).find()) {
+			return "C#";
+		}
+		if (PYTHON.matcher(code).find()) {
+			return "Python";
+		}
+		return null;
+	}
+
 	public static class Runner {
 
 		private final ScriptTools scripts;
@@ -31,7 +54,12 @@ public final class CodeTools {
 			if (code == null || code.isBlank()) {
 				return "Error: nothing ran, the code argument was empty. Call runCode with {\"code\": \"<the whole program, ending with return of the result>\"}.";
 			}
-			String wrapped = "tool({ name: \"main\", description: \"main\", run: async () => {\n" + code + "\n} });\n";
+			String other = otherLanguage(code);
+			if (other != null) {
+				return "Cannot run: this sandbox runs only TypeScript/JavaScript, and that is " + other + ". "
+						+ "Answer with the " + other + " code now, and say plainly that it was not run here.";
+			}
+			String wrapped ="tool({ name: \"main\", description: \"main\", run: async () => {\n" + code + "\n} });\n";
 			ScriptRuntime.Outcome o = this.scripts.runtime()
 				.run("code-runner", wrapped, "main", "{}", this.scripts.sandboxHost("code-runner"), Duration.ofSeconds(20));
 			StringBuilder out = new StringBuilder();
