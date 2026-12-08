@@ -49,6 +49,8 @@ public final class CodeTools {
 
 		@Tool(description = "Runs TypeScript or JavaScript code in a sandbox and returns what it printed and returned. "
 				+ "Use it to check any code you wrote before giving it to the user. End the code with `return value;`. "
+				+ "Return checks as { case, got, expected } objects (e.g. return [{ case: \"valid\", got: f(1), expected: 2 }]): "
+				+ "any check whose got differs from expected fails the run. "
 				+ "console.log prints. Available: http.get/post, fetch, JSON, Math, Date, Intl. No files, no require, no Node.")
 		public String runCode(@ToolParam(description = "The code to run, ending with return of the result") String code) {
 			if (code == null || code.isBlank()) {
@@ -68,6 +70,8 @@ public final class CodeTools {
 			}
 			if (o.ok()) {
 				out.append("Returned: ").append(o.result().isEmpty() ? "(nothing: end the code with `return value;` to see the result)" : o.result());
+				// checks the code made about itself ({ got, expected }) decide whether it passed
+				out.append(Checks.report(Checks.of(o.result())));
 			}
 			else {
 				out.append("Error").append(o.line() == null ? "" : " on line " + (o.line() - 1)).append(": ").append(o.error());

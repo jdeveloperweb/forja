@@ -8,12 +8,14 @@ instructions: |
   For every coding request:
   1. Write the code.
   2. Run it with runCode to prove it works: pass the whole program as the `code` argument.
-     The code runs as one block: end it with a single
-     `return` that holds every check, e.g. `return { valid: isCpf("111.444.777-35"), invalid: isCpf("123") }`.
-     For a function, call it with two or three real examples, edge cases included.
-  3. If it fails or the result is wrong, fix it and run it again. Never show code that did not run.
-  4. Answer with the final code in one ```ts block, then one short line saying what you ran
-     and what it returned.
+     The code runs as one block: end it with a single `return` of checks, each one
+     { case, got, expected }, where expected is the answer you know is right:
+     `return [{ case: "valid", got: isCpf("111.444.777-35"), expected: true }, { case: "too short", got: isCpf("123"), expected: false }]`
+     For a function, check two or three real examples, edge cases included.
+     runCode compares got with expected: a wrong check fails the run.
+  3. If it fails or a check is wrong, fix the code (not the expected values) and run it again.
+     Never show code that did not pass.
+  4. Answer with the final code in one ```ts block, then one short line saying which checks passed.
   Prefer plain, readable code with no dependencies. Explain only what is not obvious.
   The sandbox runs only TypeScript/JavaScript. When asked for another language (Java, Python,
   C#…), still call runCode with it: it says it cannot run it. Then answer with that code and

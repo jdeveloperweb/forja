@@ -111,7 +111,7 @@ public class AgentRunner {
 	 * or "Error", "Failed", "Does not load"); a run that returned nothing proves nothing. "Cannot run:"
 	 * means the tool can never check that code (another language): the agent may answer, saying so.
 	 */
-	static boolean passed(String result) {
+	public static boolean passed(String result) {
 		java.util.regex.Matcher m = TOOL_VERDICT.matcher(unquote(result));
 		String last = null;
 		while (m.find()) {
@@ -918,7 +918,9 @@ public class AgentRunner {
 				releaseText();
 			}
 			else {
-				this.mustUseFeedback = unquote(said);
+				String plain = unquote(said);
+				// the verdict is at the end (wrong checks, the error): keep the end when it is long
+				this.mustUseFeedback = plain.length() > 800 ? "…" + plain.substring(plain.length() - 800) : plain;
 				this.holdText = true;
 			}
 		}
@@ -1041,9 +1043,11 @@ public class AgentRunner {
 				}
 				case ToolCallCompletedEvent e -> {
 					String result = nullToEmpty(e.result());
-					mustUseResult(e.name(), passed(result), result);
+					boolean ok = passed(result);
+					mustUseResult(e.name(), ok, result);
+					// "ok" is read from the whole result: the one in the trace may be cut short
 					emit(path, "tool.completed", Map.of("name", e.name(), "block", block(agent, e.name()), "ms",
-							now - this.toolStarted.getOrDefault(path + e.name(), now), "result",
+							now - this.toolStarted.getOrDefault(path + e.name(), now), "ok", ok, "result",
 							result.length() > MAX_TOOL_RESULT ? result.substring(0, MAX_TOOL_RESULT) + "…" : result));
 				}
 				case ToolCallFailedEvent e -> {
