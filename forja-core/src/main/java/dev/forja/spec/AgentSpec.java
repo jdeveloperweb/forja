@@ -87,15 +87,20 @@ public record AgentSpec(String name, String description, Models models, String i
 	 * @param contextWindow tokens of context given to the model. Keep it the same for every
 	 * agent sharing a model: Ollama reloads the whole model when it changes
 	 * @param maxSteps upper bound on model calls in a single run
+	 * @param mustUse tools the agent has to call before it answers (one of them is enough).
+	 * Small models sometimes answer as if they had used a tool; when the answer comes without
+	 * one, Forja asks once more, saying which tool to use
 	 */
-	public record Options(Double temperature, Integer contextWindow, Integer maxSteps) {
+	@JsonInclude(JsonInclude.Include.NON_EMPTY)
+	public record Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse) {
 
-		public static final Options DEFAULT = new Options(0.2, 4096, 8);
+		public static final Options DEFAULT = new Options(0.2, 4096, 8, List.of());
 
 		public Options {
 			temperature = temperature == null ? 0.2 : temperature;
 			contextWindow = contextWindow == null || contextWindow < 1024 ? 4096 : contextWindow;
 			maxSteps = maxSteps == null || maxSteps < 1 ? 8 : maxSteps;
+			mustUse = mustUse == null ? List.of() : List.copyOf(mustUse);
 		}
 
 	}

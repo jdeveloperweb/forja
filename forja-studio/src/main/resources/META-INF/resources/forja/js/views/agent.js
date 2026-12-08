@@ -126,7 +126,7 @@ export async function agentView(name, params) {
 	let step = original ? "brain" : "purpose";
 	let selected = null;
 	let dirty = !original;
-	let tab = "settings";
+	let tab = params?.get("tab") === "export" ? "export" : "settings";
 
 	const titleEl = h("div", { class: "title" });
 	const dirtyEl = h("span", { class: "badge" });
@@ -348,6 +348,8 @@ export async function agentView(name, params) {
 				field("Temperature", text(spec.options.temperature, (v) => { spec.options.temperature = parseFloat(v) || 0; }, { type: "number", step: "0.1", min: "0", max: "2" }), "Low is better for tools."),
 				field("Context window", text(spec.options.contextWindow, (v) => { spec.options.contextWindow = parseInt(v) || 4096; }, { type: "number", step: "1024" }), "Keep it equal for agents sharing a model: Ollama reloads the model when it changes."),
 				field("Max steps", text(spec.options.maxSteps, (v) => { spec.options.maxSteps = parseInt(v) || 8; }, { type: "number", min: "1", max: "30" }), "Model calls per answer before it must reply."),
+				field("Must use", text((spec.options.mustUse || []).join(", "), (v) => { spec.options.mustUse = v.split(",").map((x) => x.trim()).filter(Boolean); }, { placeholder: "e.g. runCode" }),
+					"Tool functions it has to call before answering (any one of them). If it answers without one, Forja asks again: small models sometimes pretend they used a tool."),
 			);
 		}
 		else if (kind === "model") {

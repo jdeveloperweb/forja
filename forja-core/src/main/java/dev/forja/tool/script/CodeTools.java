@@ -28,6 +28,9 @@ public final class CodeTools {
 				+ "Use it to check any code you wrote before giving it to the user. End the code with `return value;`. "
 				+ "console.log prints. Available: http.get/post, fetch, JSON, Math, Date, Intl. No files, no require, no Node.")
 		public String runCode(@ToolParam(description = "The code to run, ending with return of the result") String code) {
+			if (code == null || code.isBlank()) {
+				return "Error: nothing ran, the code argument was empty. Call runCode with {\"code\": \"<the whole program, ending with return of the result>\"}.";
+			}
 			String wrapped = "tool({ name: \"main\", description: \"main\", run: async () => {\n" + code + "\n} });\n";
 			ScriptRuntime.Outcome o = this.scripts.runtime()
 				.run("code-runner", wrapped, "main", "{}", this.scripts.sandboxHost("code-runner"), Duration.ofSeconds(20));
@@ -36,7 +39,7 @@ public final class CodeTools {
 				out.append("Printed:\n").append(o.logs().stream().map(l -> l.replaceFirst("^\\w+ ", "")).collect(Collectors.joining("\n"))).append("\n");
 			}
 			if (o.ok()) {
-				out.append("Returned: ").append(o.result().isEmpty() ? "(nothing)" : o.result());
+				out.append("Returned: ").append(o.result().isEmpty() ? "(nothing: end the code with `return value;` to see the result)" : o.result());
 			}
 			else {
 				out.append("Error").append(o.line() == null ? "" : " on line " + (o.line() - 1)).append(": ").append(o.error());

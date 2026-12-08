@@ -60,6 +60,7 @@ function Show-Urls {
 	Write-Host "  Ferramentas        $base/forja/#/tools"
 	Write-Host "  Modelos e chaves   $base/forja/#/models"
 	Write-Host "  API OpenAI         $base/forja/v1"
+	Write-Host "  API Anthropic      $base/forja/anthropic"
 	if ($pw) { Write-Host "  Login              usuário: forja   senha: $pw" }
 	else { Write-Host "  Login              sem senha (só esta máquina acessa)" }
 	Write-Host "  ─────────────────────────────────────────────────────────"

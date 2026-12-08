@@ -66,8 +66,9 @@ public class StudioAutoConfiguration {
 					    New agent    %s/forja/#/agent/new
 					    Playground   %s/forja/#/play
 					    OpenAI API   %s/forja/v1
+					    Claude API   %s/forja/anthropic
 					    Password     %s
-					""".formatted(base, base, base, base, locked ? "on (forja.password)" : "off: anyone who reaches this port can use it"));
+					""".formatted(base, base, base, base, base, locked ? "on (forja.password)" : "off: anyone who reaches this port can use it"));
 		};
 	}
 

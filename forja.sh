@@ -78,9 +78,10 @@ show() {
   echo "  Ferramentas        $base/forja/#/tools"
   echo "  Modelos e chaves   $base/forja/#/models"
   echo "  API OpenAI         $base/forja/v1"
+  echo "  API Anthropic      $base/forja/anthropic"
   if [ -n "$pw" ]; then
     echo "  Login              usuário: ${B}forja${N}   senha: ${B}$pw${N}"
-    echo "  ${D}A API OpenAI usa a mesma senha: Authorization: Bearer $pw${N}"
+    echo "  ${D}As APIs usam a mesma senha como chave (Bearer ou x-api-key)${N}"
   else
     echo "  Login              sem senha ${D}(só esta máquina acessa: $(env_get FORJA_BIND))${N}"
   fi

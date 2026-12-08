@@ -25,7 +25,7 @@ const go = (hash, ask) => (e) => {
 };
 
 /** What each example agent is good for, and a first message that shows it off. */
-const SHOWCASE = {
+export const SHOWCASE = {
 	coder: { tag: "writes code", ask: "Write a function that checks whether a Brazilian CPF is valid, and test it with a valid and an invalid one." },
 	toolsmith: { tag: "writes tools", ask: "Make a tool that looks up a Brazilian ZIP code (CEP) on viacep.com.br and returns street, city and state." },
 	researcher: { tag: "searches the web", ask: "What changed in the latest Java LTS? Cite your sources." },

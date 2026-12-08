@@ -228,7 +228,8 @@ public class StudioApi {
 		}
 		AgentRunner.Request request = body.flow() != null && !body.flow().isBlank()
 				? AgentRunner.Request.flow(body.flow(), body.text(), "studio")
-				: AgentRunner.Request.agent(body.agent(), body.session(), body.text(), images, "studio");
+				: new AgentRunner.Request(body.agent(), null, body.session(), body.text(), images,
+						body.model() == null || body.model().isBlank() ? null : body.model(), "studio");
 		this.runner.start(request, sse(emitter, "run.completed", "run.failed"));
 		return emitter;
 	}
@@ -437,7 +438,8 @@ public class StudioApi {
 		return new Media(MimeType.valueOf(mime), new ByteArrayResource(bytes));
 	}
 
-	public record RunBody(String agent, String flow, String session, String text, List<String> images) {
+	/** @param model try the agent with this chat model instead of its own (the Playground's lab) */
+	public record RunBody(String agent, String flow, String session, String text, List<String> images, String model) {
 	}
 
 }

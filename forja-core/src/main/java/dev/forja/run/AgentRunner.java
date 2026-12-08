@@ -358,6 +358,17 @@ public class AgentRunner {
 
 		private final Map<String, Long> toolStarted = new ConcurrentHashMap<>();
 
+		/** Every tool called in this run, by name: checked against the agent's mustUse. */
+		private final Set<String> usedTools = ConcurrentHashMap.newKeySet();
+
+		/**
+		 * While the agent still owes a call to a mustUse tool, its words wait here: if it answers
+		 * without the tool, they are dropped and it is asked again, so no client sees them.
+		 */
+		private volatile boolean holdText;
+
+		private final List<Map.Entry<String, String>> held = Collections.synchronizedList(new ArrayList<>());
+
 		private String topAgent;
 
 		private long ttft;
@@ -400,6 +411,7 @@ public class AgentRunner {
 			try {
 				Agent<String, String> agent;
 				String sessionId = null;
+				List<String> mustUse = List.of();
 				if (this.request.flow() != null) {
 					FlowSpec flow = AgentRunner.this.flows.find(this.request.flow())
 						.orElseThrow(() -> new IllegalArgumentException("No flow named '" + this.request.flow() + "'"));
@@ -417,6 +429,7 @@ public class AgentRunner {
 							this.request.session() == null ? "" : this.request.session()));
 					model = chooseModel(spec);
 					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
+					mustUse = spec.options().mustUse();
 					if (this.request.session() != null) {
 						sessionId = sessionKey(spec.name(), this.request.session());
 					}
@@ -426,28 +439,50 @@ public class AgentRunner {
 				if (!this.request.images().isEmpty()) {
 					input += "\n[attached: " + this.request.images().size() + " image(s)]";
 				}
-				RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId, this.runId);
-				try (AgentRun<String> run = agent.run(input, id)) {
-					AgentRunner.this.active.put(this.runId, run);
-					if (timeout != null) {
-						deadline = AgentRunner.this.timer.schedule(run::cancel, timeout.toMillis(),
-								TimeUnit.MILLISECONDS);
+				for (int attempt = 1;; attempt++) {
+					this.holdText = attempt == 1 && !mustUse.isEmpty();
+					RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId,
+							attempt == 1 ? this.runId : this.runId + "-" + attempt);
+					try (AgentRun<String> run = agent.run(input, id)) {
+						AgentRunner.this.active.put(this.runId, run);
+						if (deadline == null && timeout != null) {
+							deadline = AgentRunner.this.timer.schedule(run::cancel, timeout.toMillis(),
+									TimeUnit.MILLISECONDS);
+						}
+						Source<AgentEvent> events = run.events();
+						while (events.receiveNext()) {
+							AgentEvent event = events.next();
+							if (event instanceof RunCompletedEvent completed) {
+								output = String.valueOf(completed.result().output());
+								status = "completed";
+							}
+							else if (event instanceof RunFailedEvent failed) {
+								error = message(failed.error());
+							}
+							else {
+								translate(event);
+							}
+						}
 					}
-					Source<AgentEvent> events = run.events();
-					while (events.receiveNext()) {
-						AgentEvent event = events.next();
-						if (event instanceof RunCompletedEvent completed) {
-							output = String.valueOf(completed.result().output());
-							status = "completed";
+					if (attempt == 1 && "completed".equals(status) && !mustUse.isEmpty()
+							&& mustUse.stream().noneMatch(this.usedTools::contains)) {
+						// it answered as if it had used the tool: drop that answer and ask again, once
+						String tools = String.join(" or ", mustUse);
+						synchronized (this) {
+							this.repairs++;
 						}
-						else if (event instanceof RunFailedEvent failed) {
-							error = message(failed.error());
-						}
-						else {
-							translate(event);
-						}
+						this.held.clear();
+						emit("", "repair", Map.of("kind", "must-use", "detail",
+								"answered without calling " + tools + ": asked again"));
+						input = this.request.text() + "\n\n[Forja] Your last answer did not call " + tools
+								+ ". Call it now and answer only from its real result.";
+						output = null;
+						status = "failed";
+						continue;
 					}
+					break;
 				}
+				releaseText();
 			}
 			catch (Exception ex) {
 				if (error == null) {
@@ -788,6 +823,17 @@ public class AgentRunner {
 			return -1;
 		}
 
+		/** The words held while a mustUse tool was owed go out, in order. */
+		private void releaseText() {
+			this.holdText = false;
+			List<Map.Entry<String, String>> out;
+			synchronized (this.held) {
+				out = List.copyOf(this.held);
+				this.held.clear();
+			}
+			out.forEach(e -> emit(e.getKey(), "text", Map.of("delta", e.getValue())));
+		}
+
 		private void translate(AgentEvent event) {
 			long now = System.currentTimeMillis();
 			String path = event.path() == null ? "" : event.path();
@@ -813,7 +859,12 @@ public class AgentRunner {
 					if (this.ttft == 0) {
 						this.ttft = now - this.t0;
 					}
-					emit(path, "text", Map.of("delta", delta.text()));
+					if (this.holdText) {
+						this.held.add(Map.entry(path, delta.text()));
+					}
+					else {
+						emit(path, "text", Map.of("delta", delta.text()));
+					}
 				}
 				case ModelFrameEvent e when e.frame() instanceof ReasoningDelta delta -> emit(path, "reasoning",
 						Map.of("delta", delta.text() == null ? "" : delta.text()));
@@ -880,6 +931,8 @@ public class AgentRunner {
 					synchronized (this) {
 						this.toolCalls++;
 					}
+					this.usedTools.add(e.name());
+					releaseText();
 					this.toolStarted.put(path + e.name(), now);
 					emit(path, "tool.started",
 							Map.of("name", e.name(), "arguments", nullToEmpty(e.arguments()), "block", block(agent, e.name())));
