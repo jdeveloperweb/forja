@@ -25,6 +25,8 @@ import dev.forja.model.Providers;
 import dev.forja.secret.Secrets;
 import dev.forja.tool.http.HttpToolStore;
 import dev.forja.tool.http.HttpTools;
+import dev.forja.tool.script.ScriptRuntime;
+import dev.forja.tool.script.ScriptTools;
 import dev.forja.reliability.Confirmations;
 import dev.forja.run.AgentRunner;
 import dev.forja.run.RunStore;
@@ -92,6 +94,17 @@ public class ForjaAutoConfiguration {
 	@Bean
 	HttpTools httpTools(ForjaProperties props, ToolCatalog catalog, Secrets secrets) {
 		return new HttpTools(new HttpToolStore(Path.of(props.toolsDir())), catalog, secrets);
+	}
+
+	@Bean(destroyMethod = "close")
+	ScriptRuntime forjaScriptRuntime() {
+		return new ScriptRuntime();
+	}
+
+	@Bean
+	ScriptTools scriptTools(ForjaProperties props, ScriptRuntime runtime, ToolCatalog catalog, Secrets secrets,
+			ForjaDatabase db, OllamaModels models) {
+		return new ScriptTools(Path.of(props.toolsDir()), runtime, catalog, secrets, db.jdbc(), models);
 	}
 
 	@Bean

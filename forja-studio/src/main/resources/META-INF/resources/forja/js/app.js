@@ -9,6 +9,7 @@ import { playView } from "./views/play.js";
 import { metricsView, memoryView, knowledgeView, crivoView, dataView } from "./views/pages.js";
 import { toolsView, toolView, modelsView, connectView } from "./views/kit.js";
 import { openPalette } from "./palette.js";
+import { scriptView } from "./views/script.js";
 
 export const store = { overview: null };
 
@@ -50,7 +51,7 @@ function renderNav(hash) {
 	for (const [href, ic, label] of NAV) {
 		if (!ic) { nav.append(h("div", { class: "grp" }, href)); continue; }
 		const on = href === "#/" ? hash === "#/" || hash.startsWith("#/agent") || hash.startsWith("#/flow")
-			: href === "#/tools" ? hash.startsWith("#/tool") : hash.startsWith(href);
+			: href === "#/tools" ? hash.startsWith("#/tool") || hash.startsWith("#/script") : hash.startsWith(href);
 		nav.append(h("a", { href, class: on ? "on" : "", title: tr(label) }, icon(ic), h("span", {}, label),
 			href === "#/play" ? h("span", { class: "heat", id: "heat" }) : null));
 	}
@@ -88,6 +89,7 @@ async function route() {
 		case "tools": view = toolsView(); break;
 		case "tool": view = toolView(decodeURIComponent(clean(a)), params); break;
 		case "connect": view = connectView(); break;
+		case "script": view = scriptView(decodeURIComponent(clean(a))); break;
 		case "data": view = dataView(); break;
 		default: view = homeView();
 	}

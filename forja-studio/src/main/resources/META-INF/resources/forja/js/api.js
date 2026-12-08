@@ -9,7 +9,7 @@ async function call(method, path, body) {
 	});
 	const text = await res.text();
 	const data = text ? JSON.parse(text) : null;
-	if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
+	if (!res.ok) { const err = new Error((data && data.error) || `${res.status} ${res.statusText}`); err.body = data; err.status = res.status; throw err; }
 	return data;
 }
 

@@ -52,29 +52,38 @@ const TOOL_TEMPLATES = {
 export async function toolsView() {
 	const tools = await api.get("/tools");
 	const made = tools.filter((t) => t.source === "http");
-	const code = tools.filter((t) => t.source !== "http");
-	const card = (t) => h("a", { class: "card unit tool-unit", href: t.source === "http" ? `#/tool/${enc(t.name)}` : `#/tools` , onclick: t.source === "http" ? null : (e) => e.preventDefault() },
+	const scripts = tools.filter((t) => t.source === "script");
+	const code = tools.filter((t) => t.source !== "http" && t.source !== "script");
+	const href = (t) => t.source === "http" ? `#/tool/${enc(t.name)}` : t.source === "script" ? `#/script/${enc(t.name)}` : null;
+	const kind = (t) => t.source === "http" ? tr(`HTTP · ${t.spec?.method || ""}`) : t.source === "script" ? "TypeScript" : "Java";
+	const card = (t) => h(href(t) ? "a" : "div", { class: "card unit tool-unit" + (t.source === "script" ? " ts" : ""), href: href(t) },
 		h("div", { class: "top" }, swatch("tools"), h("div", { style: { minWidth: 0 } },
-			h("div", { class: "kind" }, t.source === "http" ? tr(`HTTP · ${t.spec?.method || ""}`) : "code"), h("h3", {}, t.name))),
+			h("div", { class: "kind" }, kind(t)), h("h3", {}, t.name))),
 		h("p", {}, t.description || ""),
 		h("div", { class: "chips" }, t.tools.map((x) => h("span", { class: "chip mono" }, x.name + "()"))),
 		h("div", { class: "foot" },
 			h("span", { class: "small muted" }, t.usedBy.length ? tr(`used by ${t.usedBy.join(", ")}`) : "no agent uses it yet"),
 			h("span", { class: "grow" }),
-			t.source === "http" ? h("span", { class: "btn ghost sm" }, "Open") : null));
+			href(t) ? h("span", { class: "btn ghost sm" }, "Open") : null));
 	return h("div", { class: "page" },
 		head("Tools", "Hands for your agents",
-			"A tool is something an agent can do: call an API, send a message, look something up. Make one here without code, try it with real data, then snap it onto any agent.",
-			h("a", { class: "btn primary", href: "#/tool/new" }, icon("plus"), "New tool")),
+			"A tool is something an agent can do: call an API, send a message, look something up, run code. Make one without code, or write it in TypeScript with total freedom (or ask a model to write it). Try it with real data, then snap it onto any agent.",
+			h("div", { class: "row" },
+				h("a", { class: "btn", href: "#/tool/new" }, icon("globe"), "New HTTP tool"),
+				h("a", { class: "btn primary", href: "#/script/new" }, icon("plus"), "New in TypeScript"))),
 		h("div", { class: "explain" },
 			h("div", {}, h("b", {}, "1"), h("span", {}, "The model reads the tool's description and decides to call it")),
-			h("div", {}, h("b", {}, "2"), h("span", {}, "Forja fills the URL with the arguments it chose and calls the API")),
+			h("div", {}, h("b", {}, "2"), h("span", {}, "Forja runs the tool with the arguments the model chose: an API call, or your code in a sandbox")),
 			h("div", {}, h("b", {}, "3"), h("span", {}, "The answer goes back to the model, which uses it to reply"))),
-		h("div", { class: "section-head" }, h("h2", {}, "Made in the Studio"), h("span", { class: "count" }, made.length)),
+		h("div", { class: "section-head" }, h("h2", {}, "In TypeScript"), h("span", { class: "count" }, scripts.length)),
+		h("p", { class: "muted small", style: { marginTop: "-4px" } }, "Any logic you can write: call several APIs, remember things between calls, use other tools, ask a model. Runs in a sandbox. Agents can write these too (see the toolsmith agent)."),
+		h("div", { class: "rack" }, scripts.map(card),
+			h("a", { class: "card unit new", href: "#/script/new" }, h("span", { class: "plus" }, icon("plus")), h("h3", {}, "New in TypeScript"), h("p", {}, "Start from a template, or describe it and let a model write it."))),
+		h("div", { class: "section-head" }, h("h2", {}, "No code (HTTP)"), h("span", { class: "count" }, made.length)),
 		h("div", { class: "rack" }, made.map(card),
-			h("a", { class: "card unit new", href: "#/tool/new" }, h("span", { class: "plus" }, icon("plus")), h("h3", {}, "New tool"), h("p", {}, "Any HTTP API: start from a template that already works."))),
-		h("div", { class: "section-head" }, h("h2", {}, "From the code"), h("span", { class: "count" }, code.length)),
-		h("p", { class: "muted small", style: { marginTop: "-4px" } }, "Java classes with @Toolset: for logic that lives in your app."),
+			h("a", { class: "card unit new", href: "#/tool/new" }, h("span", { class: "plus" }, icon("plus")), h("h3", {}, "New HTTP tool"), h("p", {}, "Any HTTP API: start from a template that already works."))),
+		h("div", { class: "section-head" }, h("h2", {}, "Built in (Java)"), h("span", { class: "count" }, code.length)),
+		h("p", { class: "muted small", style: { marginTop: "-4px" } }, "Classes with @Toolset in your app, and the ones Forja brings: clock, web search, code runner, toolsmith."),
 		h("div", { class: "rack" }, code.map(card)));
 }
 

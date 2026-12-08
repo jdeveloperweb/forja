@@ -78,3 +78,11 @@ CREATE TABLE IF NOT EXISTS forja_providers (
 	price_out REAL,
 	updated_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS forja_kv (
+	ns TEXT NOT NULL,
+	key TEXT NOT NULL,
+	value TEXT NOT NULL,
+	updated_at INTEGER NOT NULL,
+	PRIMARY KEY (ns, key)
+);

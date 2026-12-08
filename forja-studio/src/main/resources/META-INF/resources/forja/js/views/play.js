@@ -239,6 +239,8 @@ export async function playView(kind, name) {
 			on,
 			finished: () => finished,
 			now: () => (base === Infinity ? 0 : Date.now() - base),
+			/** A run followed again: its clock counts from when it really started, not from now. */
+			since(startedAt) { if (startedAt) base = Math.min(base, startedAt); },
 			/** The run ended without its last event (stopped, or the stream broke). */
 			fail(message) {
 				if (finished) return;
@@ -333,6 +335,7 @@ export async function playView(kind, name) {
 		if (going) {
 			toast(tr("This run is still going: following it"));
 			const view = present(going.input, [], true);
+			view.since(going.startedAt);
 			const over = await watch(view, `/runs/${going.runId}/follow`, null);
 			if (over && !gone) { // it ended between the two calls: read it back instead
 				view.remove();
