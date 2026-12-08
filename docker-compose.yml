@@ -1,0 +1,69 @@
+# Forja with everything it needs: Ollama (the models), SearXNG (web search) and the Studio.
+# Start it with ./forja.sh up (Linux, macOS, a VPS) or forja.cmd up (Windows).
+# Settings come from .env: see .env.example.
+name: forja
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes: [ollama:/root/.ollama]
+    environment:
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-24h}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2}
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Downloads the models once (they stay in the "ollama" volume), then exits.
+  models:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama: { condition: service_healthy }
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      FORJA_MODELS: ${FORJA_MODELS:-qwen2.5:7b nomic-embed-text}
+    entrypoint: ["/bin/sh", "-c", "for m in $$FORJA_MODELS; do echo \"pulling $$m\"; ollama pull $$m || exit 1; done; echo models ready"]
+    restart: "no"
+
+  searxng:
+    image: searxng/searxng:latest
+    restart: unless-stopped
+    volumes: [./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro]
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me}
+
+  forja:
+    build: .
+    image: forja:local
+    restart: unless-stopped
+    depends_on:
+      ollama: { condition: service_healthy }
+      searxng: { condition: service_started }
+    ports: ["${FORJA_BIND:-127.0.0.1}:${FORJA_PORT:-8080}:8080"]
+    volumes: [forja:/data]
+    environment:
+      OLLAMA_URL: http://ollama:11434
+      SEARXNG_URL: http://searxng:8080
+      FORJA_PASSWORD: ${FORJA_PASSWORD:-}
+      FORJA_API_KEY: ${FORJA_API_KEY:-}
+      FORJA_PUBLIC_URL: ${FORJA_PUBLIC_URL:-}
+      TZ: ${TZ:-America/Sao_Paulo}
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=60}
+
+  # HTTPS with a free certificate, when you give a domain: ./forja.sh up --domain forja.example.com
+  https:
+    image: caddy:2
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [forja]
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${FORJA_DOMAIN:-localhost} --to forja:8080
+    volumes: [caddy:/data]
+
+volumes:
+  ollama:
+  forja:
+  caddy:

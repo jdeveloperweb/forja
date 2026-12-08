@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Forja: sobe tudo (Ollama + modelos + busca na web + Studio) com um comando.
+#
+#   ./forja.sh up            sobe e mostra os endereços (no PC: só nesta máquina; numa VPS: aberto, com senha)
+#   ./forja.sh up --public   força o modo VPS (aberto na rede, com senha)
+#   ./forja.sh up --local    força o modo local (só 127.0.0.1, sem senha)
+#   ./forja.sh up --domain forja.seusite.com   VPS com HTTPS (o domínio já apontando para o IP)
+#   ./forja.sh up --gpu      usa a placa NVIDIA no Ollama
+#   ./forja.sh up --port 9090
+#   ./forja.sh status        endereços, senha e o que está rodando
+#   ./forja.sh logs          acompanha os logs
+#   ./forja.sh pull qwen2.5:14b   baixa mais um modelo
+#   ./forja.sh password      troca a senha
+#   ./forja.sh update        baixa a versão nova do código e sobe de novo
+#   ./forja.sh down          para tudo (agentes, modelos e conversas ficam guardados)
+set -euo pipefail
+cd "$(dirname "$0")"
+
+B=$'\e[1m'; D=$'\e[2m'; O=$'\e[38;5;208m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'
+say()  { printf '%s\n' "${O}▲${N} $*"; }
+ok()   { printf '%s\n' "${G}✓${N} $*"; }
+die()  { printf '%s\n' "${R}✗ $*${N}" >&2; exit 1; }
+
+# ---------- .env ----------
+env_get() { grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2- || true; }
+env_set() {
+  if grep -qE "^$1=" .env; then
+    local tmp; tmp=$(mktemp); awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k{print k"="v; next} {print}' .env > "$tmp" && cat "$tmp" > .env && rm -f "$tmp"
+  else
+    printf '%s=%s\n' "$1" "$2" >> .env
+  fi
+}
+random() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "${1:-20}" || true; }
+
+# ---------- docker ----------
+need_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    [ "$(uname -s)" = "Linux" ] || die "Instale o Docker Desktop (https://docs.docker.com/get-docker/) e rode de novo."
+    say "Docker não encontrado: instalando (get.docker.com)…"
+    if [ "$(id -u)" -eq 0 ]; then curl -fsSL https://get.docker.com | sh
+    elif command -v sudo >/dev/null; then curl -fsSL https://get.docker.com | sudo sh; sudo usermod -aG docker "$USER" || true
+    else die "Sem permissão para instalar o Docker. Rode como root."; fi
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null && sudo -n docker info >/dev/null 2>&1; then DOCKER="sudo docker"
+    else die "O Docker não está respondendo. Abra o Docker Desktop (ou: sudo systemctl start docker) e rode de novo."; fi
+  fi
+  DOCKER=${DOCKER:-docker}
+  $DOCKER compose version >/dev/null 2>&1 || die "Falta o plugin 'docker compose'. Atualize o Docker."
+}
+compose() {
+  local files=(-f docker-compose.yml)
+  [ "$(env_get FORJA_GPU)" = "1" ] && files+=(-f docker-compose.gpu.yml)
+  local profiles=()
+  [ -n "$(env_get FORJA_DOMAIN)" ] && profiles+=(--profile https)
+  $DOCKER compose "${files[@]}" "${profiles[@]}" "$@"
+}
+
+# ---------- endereços ----------
+public_ip() {
+  local ip
+  ip=$(curl -fs --max-time 4 https://api.ipify.org 2>/dev/null || true)
+  [ -n "$ip" ] || ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+  echo "${ip:-localhost}"
+}
+base_url() {
+  local url; url=$(env_get FORJA_PUBLIC_URL)
+  if [ -n "$url" ]; then echo "${url%/}"; else echo "http://localhost:$(env_get FORJA_PORT)"; fi
+}
+show() {
+  local base pw; base=$(base_url); pw=$(env_get FORJA_PASSWORD)
+  echo
+  echo "  ${B}${O}Forja no ar${N}"
+  echo "  ─────────────────────────────────────────────────────────"
+  echo "  Studio (agentes)   ${B}$base/forja/${N}"
+  echo "  Criar um agente    $base/forja/#/agent/new"
+  echo "  Playground         $base/forja/#/play"
+  echo "  Ferramentas        $base/forja/#/tools"
+  echo "  Modelos e chaves   $base/forja/#/models"
+  echo "  API OpenAI         $base/forja/v1"
+  if [ -n "$pw" ]; then
+    echo "  Login              usuário: ${B}forja${N}   senha: ${B}$pw${N}"
+    echo "  ${D}A API OpenAI usa a mesma senha: Authorization: Bearer $pw${N}"
+  else
+    echo "  Login              sem senha ${D}(só esta máquina acessa: $(env_get FORJA_BIND))${N}"
+  fi
+  echo "  ─────────────────────────────────────────────────────────"
+  echo "  ${D}./forja.sh logs · ./forja.sh pull <modelo> · ./forja.sh down${N}"
+  echo
+}
+
+# ---------- comandos ----------
+cmd_up() {
+  local mode="" gpu="" port="" domain=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --public|--vps) mode=public ;;
+      --local) mode=local ;;
+      --gpu) gpu=1 ;;
+      --port) port="$2"; shift ;;
+      --domain) domain="$2"; mode=public; shift ;;
+      *) die "Opção desconhecida: $1" ;;
+    esac
+    shift
+  done
+  need_docker
+  local first=""
+  if [ ! -f .env ]; then cp .env.example .env; first=1; fi
+  # primeira vez num Linux sem tela (uma VPS): abre na rede, com senha
+  if [ -z "$mode" ] && [ -n "$first" ] && [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then mode=public; fi
+  [ -n "$port" ] && env_set FORJA_PORT "$port"
+  [ -n "$(env_get FORJA_PORT)" ] || env_set FORJA_PORT 8080
+  [ -n "$gpu" ] && env_set FORJA_GPU 1
+  if [ -z "$gpu" ] && [ -n "$first" ] && command -v nvidia-smi >/dev/null 2>&1 && $DOCKER info 2>/dev/null | grep -qi nvidia; then
+    env_set FORJA_GPU 1; ok "Placa NVIDIA encontrada: o Ollama vai usá-la."
+  fi
+  if [ -n "$domain" ]; then
+    # o Caddy atende 80/443 com certificado grátis; o Studio fica só por trás dele
+    env_set FORJA_DOMAIN "$domain"
+    env_set FORJA_BIND 127.0.0.1
+    env_set FORJA_PUBLIC_URL "https://$domain"
+    [ -n "$(env_get FORJA_PASSWORD)" ] || env_set FORJA_PASSWORD "$(random 20)"
+  elif [ "$mode" = public ]; then
+    env_set FORJA_BIND 0.0.0.0
+    [ -n "$(env_get FORJA_PASSWORD)" ] || env_set FORJA_PASSWORD "$(random 20)"
+    [ -n "$(env_get FORJA_PUBLIC_URL)" ] || env_set FORJA_PUBLIC_URL "http://$(public_ip):$(env_get FORJA_PORT)"
+  elif [ "$mode" = local ]; then
+    env_set FORJA_BIND 127.0.0.1
+    env_set FORJA_PUBLIC_URL ""
+    env_set FORJA_DOMAIN ""
+  fi
+  if { [ "$(env_get FORJA_BIND)" != "127.0.0.1" ] || [ -n "$(env_get FORJA_DOMAIN)" ]; } && [ -z "$(env_get FORJA_PASSWORD)" ]; then
+    env_set FORJA_PASSWORD "$(random 20)"; say "Aberto na rede sem senha não: criei uma."
+  fi
+  [ "$(env_get SEARXNG_SECRET)" != "change-me" ] || env_set SEARXNG_SECRET "$(random 40)"
+
+  say "Construindo e subindo (a primeira vez leva alguns minutos)…"
+  compose up -d --build --remove-orphans
+  say "Baixando os modelos: $(env_get FORJA_MODELS) ${D}(só na primeira vez; ~5 GB)${N}"
+  local last="" state
+  while :; do
+    state=$(compose ps -a models --format '{{.State}}' 2>/dev/null | head -1)
+    [ "$state" = "exited" ] && break
+    line=$(compose logs --tail 1 models 2>/dev/null | tr '\r' '\n' | grep -v '^\s*$' | tail -1 | sed 's/^models[^|]*| //')
+    if [ -n "$line" ] && [ "$line" != "$last" ]; then printf '\r\e[K  %s' "${line:0:100}"; last="$line"; fi
+    sleep 2
+  done
+  echo
+  [ "$(compose ps -a models --format '{{.ExitCode}}' | head -1)" = "0" ] || { compose logs --tail 20 models; die "Não consegui baixar os modelos (veja acima)."; }
+  ok "Modelos prontos."
+  say "Esperando o Studio responder…"
+  for _ in $(seq 1 90); do
+    if [ "$(compose ps forja --format '{{.Health}}' 2>/dev/null)" = "healthy" ]; then ok "Tudo pronto."; show; return; fi
+    sleep 2
+  done
+  compose logs --tail 40 forja
+  die "O Studio não respondeu em 3 minutos (logs acima)."
+}
+
+cmd_status() {
+  need_docker; [ -f .env ] || die "Ainda não subiu: ./forja.sh up"
+  compose ps
+  show
+}
+
+cmd_password() {
+  [ -f .env ] || die "Ainda não subiu: ./forja.sh up"
+  need_docker
+  local pw="${1:-$(random 20)}"
+  env_set FORJA_PASSWORD "$pw"
+  compose up -d forja >/dev/null
+  ok "Senha nova: ${B}$pw${N}"
+}
+
+cmd_pull() {
+  [ $# -gt 0 ] || die "Diga o modelo: ./forja.sh pull qwen2.5:14b"
+  need_docker
+  for m in "$@"; do compose exec ollama ollama pull "$m"; done
+  local now; now=$(env_get FORJA_MODELS)
+  for m in "$@"; do case " $now " in *" $m "*) ;; *) now="$now $m" ;; esac; done
+  env_set FORJA_MODELS "$now"
+  ok "Pronto: já aparece no Studio, em Modelos e chaves."
+}
+
+cmd_update() {
+  need_docker
+  if [ -d ../.git ] || [ -d .git ]; then say "Baixando a versão nova…"; git pull --ff-only; fi
+  compose up -d --build --remove-orphans
+  ok "Atualizado. Seus agentes, ferramentas e conversas continuam lá."
+  show
+}
+
+case "${1:-help}" in
+  up|start) shift; cmd_up "$@" ;;
+  down|stop) need_docker; compose down; ok "Parado. Para voltar: ./forja.sh up" ;;
+  restart) need_docker; compose restart forja; show ;;
+  logs) need_docker; compose logs -f --tail 100 "${2:-forja}" ;;
+  status|urls) cmd_status ;;
+  password) shift; cmd_password "$@" ;;
+  pull) shift; cmd_pull "$@" ;;
+  update) cmd_update ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

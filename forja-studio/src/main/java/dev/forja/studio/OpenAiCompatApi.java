@@ -40,7 +40,8 @@ import dev.forja.spec.AgentSpecStore;
  * {@code X-Forja-Session} header or the {@code user} field: then only the last message is
  * sent to it. Without a session, the earlier messages are passed along as context.</li>
  * <li>Images in {@code image_url} parts (data URLs) reach agents that have a vision model.</li>
- * <li>With {@code forja.api-key} set, requests need {@code Authorization: Bearer <key>}.</li>
+ * <li>With {@code forja.api-key} set (or else {@code forja.password}), requests need
+ * {@code Authorization: Bearer <key>}.</li>
  * </ul>
  */
 @RestController
@@ -55,12 +56,16 @@ public class OpenAiCompatApi {
 
 	private final String apiKey;
 
+	private final String password;
+
 	public OpenAiCompatApi(AgentRunner runner, AgentSpecStore agents, FlowStore flows,
-			@Value("${forja.api-key:}") String apiKey) {
+			@Value("${forja.api-key:}") String apiKey, @Value("${forja.password:}") String password) {
 		this.runner = runner;
 		this.agents = agents;
 		this.flows = flows;
-		this.apiKey = apiKey;
+		// a Studio with a password does not leave its agents open through this API
+		this.apiKey = apiKey == null || apiKey.isBlank() ? password : apiKey;
+		this.password = password;
 	}
 
 	@GetMapping("/models")
@@ -268,7 +273,27 @@ public class OpenAiCompatApi {
 	}
 
 	private boolean allowed(String auth) {
-		return this.apiKey == null || this.apiKey.isBlank() || ("Bearer " + this.apiKey).equals(auth);
+		if (this.apiKey == null || this.apiKey.isBlank()) {
+			return true;
+		}
+		if (auth != null && auth.regionMatches(true, 0, "Basic ", 0, 6)) {
+			// the Studio's own "try it" box: the browser sends the password it logged in with
+			try {
+				String decoded = new String(java.util.Base64.getDecoder().decode(auth.substring(6).trim()),
+						java.nio.charset.StandardCharsets.UTF_8);
+				String given = decoded.substring(decoded.indexOf(':') + 1);
+				return same(given, this.password) || same(given, this.apiKey);
+			}
+			catch (IllegalArgumentException ex) {
+				return false;
+			}
+		}
+		return same(auth, "Bearer " + this.apiKey);
+	}
+
+	private static boolean same(String a, String b) {
+		return a != null && b != null && !b.isBlank() && java.security.MessageDigest
+			.isEqual(a.getBytes(java.nio.charset.StandardCharsets.UTF_8), b.getBytes(java.nio.charset.StandardCharsets.UTF_8));
 	}
 
 	private static ResponseEntity<Map<String, Object>> denied() {

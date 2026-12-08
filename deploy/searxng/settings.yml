@@ -1,0 +1,8 @@
+# Web search for the agents (the researcher uses it). JSON is what Forja reads.
+use_default_settings: true
+server:
+  limiter: false
+  image_proxy: false
+search:
+  formats: [html, json]
+  safe_search: 0
