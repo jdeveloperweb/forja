@@ -6,7 +6,9 @@ import { homeView } from "./views/home.js";
 import { agentView } from "./views/agent.js";
 import { flowView } from "./views/flow.js";
 import { playView } from "./views/play.js";
-import { metricsView, memoryView, knowledgeView, crivoView, modelsView, dataView } from "./views/pages.js";
+import { metricsView, memoryView, knowledgeView, crivoView, dataView } from "./views/pages.js";
+import { toolsView, toolView, modelsView, connectView } from "./views/kit.js";
+import { openPalette } from "./palette.js";
 
 export const store = { overview: null };
 
@@ -28,6 +30,7 @@ export async function refresh() {
 const NAV = [
 	["Build"],
 	["#/", "bench", "Workbench"],
+	["#/tools", "tools", "Tools"],
 	["#/play", "play", "Playground"],
 	["Measure"],
 	["#/crivo", "crivo", "Crivo"],
@@ -35,7 +38,9 @@ const NAV = [
 	["What it knows"],
 	["#/memory", "memory", "Memory"],
 	["#/knowledge", "knowledge", "Knowledge"],
-	["#/models", "model", "Models"],
+	["Run anywhere"],
+	["#/models", "model", "Models & keys"],
+	["#/connect", "plug", "Connect"],
 	["#/data", "data", "Data"],
 ];
 
@@ -44,8 +49,10 @@ function renderNav(hash) {
 	nav.innerHTML = "";
 	for (const [href, ic, label] of NAV) {
 		if (!ic) { nav.append(h("div", { class: "grp" }, href)); continue; }
-		const on = href === "#/" ? hash === "#/" || hash.startsWith("#/agent") || hash.startsWith("#/flow") : hash.startsWith(href);
-		nav.append(h("a", { href, class: on ? "on" : "", title: tr(label) }, icon(ic), h("span", {}, label)));
+		const on = href === "#/" ? hash === "#/" || hash.startsWith("#/agent") || hash.startsWith("#/flow")
+			: href === "#/tools" ? hash.startsWith("#/tool") : hash.startsWith(href);
+		nav.append(h("a", { href, class: on ? "on" : "", title: tr(label) }, icon(ic), h("span", {}, label),
+			href === "#/play" ? h("span", { class: "heat", id: "heat" }) : null));
 	}
 }
 
@@ -64,6 +71,7 @@ async function route() {
 	}
 	const [, page, a, b] = hash.split("/");
 	document.body.classList.toggle("focus", ["agent", "flow"].includes((page || "").split("?")[0]) || (page === "play" && !!a));
+	pulse();
 	const params = new URLSearchParams(hash.split("?")[1] || "");
 	const clean = (s) => (s || "").split("?")[0];
 	let view;
@@ -76,7 +84,10 @@ async function route() {
 		case "metrics": view = metricsView(); break;
 		case "memory": view = memoryView(decodeURIComponent(clean(a))); break;
 		case "knowledge": view = knowledgeView(decodeURIComponent(clean(a))); break;
-		case "models": view = modelsView(); break;
+		case "models": view = modelsView(clean(a)); break;
+		case "tools": view = toolsView(); break;
+		case "tool": view = toolView(decodeURIComponent(clean(a)), params); break;
+		case "connect": view = connectView(); break;
 		case "data": view = dataView(); break;
 		default: view = homeView();
 	}
@@ -85,8 +96,39 @@ async function route() {
 	cleanup = v.cleanup || null;
 }
 
+/** Lights the Playground in the menu while runs are going, wherever you are in the Studio. */
+async function pulse() {
+	try {
+		const live = await api.get("/runs/live");
+		const el = document.getElementById("heat");
+		if (el) { el.textContent = live.length ? String(live.length) : ""; el.classList.toggle("on", live.length > 0); el.title = live.map((r) => r.target).join(", "); }
+	}
+	catch { /* the API is down: the status says it */ }
+}
+setInterval(pulse, 5000);
+
+// ---------- theme: follows the system until you pick one ----------
+const THEME_KEY = "forja.theme";
+export function applyTheme(t) {
+	const theme = t || localStorage.getItem(THEME_KEY) || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+	document.documentElement.dataset.theme = theme;
+	return theme;
+}
+applyTheme();
+
 setLang(lang);
+document.querySelectorAll("[data-t]").forEach((e) => { e.textContent = tr(e.dataset.t); });
+document.getElementById("theme").title = tr("Light / dark");
 document.getElementById("brand").prepend(mark());
+document.getElementById("find").addEventListener("click", () => openPalette());
+document.getElementById("theme").addEventListener("click", () => {
+	const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+	localStorage.setItem(THEME_KEY, next);
+	applyTheme(next);
+});
+window.addEventListener("keydown", (e) => {
+	if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openPalette(); }
+});
 window.addEventListener("hashchange", route);
 document.getElementById("menu").addEventListener("click", () => document.getElementById("side").classList.toggle("open"));
 route();

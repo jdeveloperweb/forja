@@ -43,15 +43,36 @@ export async function homeView() {
 		}
 	}
 
+	const [tools, stats, live] = await Promise.all([
+		api.get("/tools").catch(() => []),
+		api.get("/metrics?hours=24").catch(() => []),
+		api.get("/runs/live").catch(() => []),
+	]);
+	const hosted = (o.models || []).filter((m) => m.provider).length;
+	const local = (o.models || []).length - hosted;
+	const runs24 = stats.filter((s) => s.model !== "flow").reduce((n, s) => n + s.runs, 0);
+	const gauge = (n, label, href, cls) => h(href ? "a" : "div", { class: "gauge" + (cls ? " " + cls : ""), href }, h("b", {}, String(n)), h("span", {}, label));
+
 	const el = h("div", { class: "page" },
-		h("div", { class: "page-head" },
-			h("div", { class: "grow" },
+		h("section", { class: "furnace" },
+			h("div", {},
 				h("div", { class: "eyebrow" }, "Workbench"),
-				h("h1", {}, "Your agents, on your hardware"),
-				h("p", { class: "lede" },
-					"An agent is a model that can remember, use tools and hand work to others. Snap those parts together, watch it think step by step, and take it anywhere as one YAML file. Everything runs on the open-weight models of your own Ollama.")),
-			h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
-			h("a", { class: "btn primary", href: "#/agent/new" }, icon("plus"), "New agent")),
+				h("h1", {}, "Forge agents that ", h("em", {}, "do the work")),
+				h("p", {},
+					"A model that remembers, calls your tools and hands work to others. Snap the parts together, watch every step, run it on your own Ollama or on a paid model with your key, and take it anywhere as one YAML file."),
+				h("div", { class: "row" },
+					h("a", { class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent"),
+					h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
+					h("a", { class: "btn", href: "#/tool/new" }, icon("tools"), "New tool")),
+				live.length ? h("div", { class: "running" }, live.slice(0, 3).map((r) =>
+					h("a", { href: `#/play/${r.kind === "flow" ? "flow" : "agent"}/${encodeURIComponent(r.target)}` }, h("i"), r.target, h("small", {}, "running")))) : null),
+			h("div", { class: "gauges" },
+				gauge(agents.length, tr("agents"), null),
+				gauge(flows.length, tr("flows"), null),
+				gauge(tools.length, tr("toolsets"), "#/tools"),
+				gauge(local + (hosted ? ` + ${hosted}` : ""), hosted ? tr("local + paid models") : tr("local models"), "#/models"),
+				gauge(runs24, tr("runs in 24 h"), "#/metrics"),
+				gauge(live.length, tr("running now"), "#/play", live.length ? "live" : ""))),
 		!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : null,
 		h("div", { class: "section-head" }, h("h2", {}, "Agents"), h("span", { class: "count" }, agents.length)),
 		h("div", { class: "rack" },

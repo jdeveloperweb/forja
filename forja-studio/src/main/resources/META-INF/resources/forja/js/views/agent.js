@@ -198,13 +198,19 @@ export async function agentView(name, params) {
 		}
 		if (step === "brain") {
 			palette.append(h("h4", { class: "eyebrow" }, "Installed models"));
-			const models = [...o.models].sort((a, b) => a.size - b.size);
+			const models = o.models.filter((m) => !m.provider).sort((a, b) => a.size - b.size);
 			if (!models.length) palette.append(h("p", { class: "hint" }, "No models: run ollama pull qwen2.5:7b"));
 			for (const m of models) {
 				const caps = m.capabilities.filter((c) => c !== "completion");
 				palette.append(item(caps.includes("vision") && !caps.includes("tools") ? "vision" : "model", m.name,
 					tr(`${m.parameters || ""} · ${fmtBytes(m.size)} · ${caps.join(", ") || "chat only"}${m.loaded ? " · loaded" : ""}`),
 					{ type: "model", name: m.name, caps }, Object.values(spec.models).includes(m.name)));
+			}
+			const paid = o.models.filter((m) => m.provider);
+			palette.append(h("h4", { class: "eyebrow" }, "Paid models (your key)"));
+			if (!paid.length) palette.append(h("a", { class: "btn", href: "#/models/hosted" }, icon("key"), "Connect a paid model"));
+			for (const m of paid) {
+				palette.append(item("model", m.name, tr(`${m.provider} · pay per use · tools`), { type: "model", name: m.name, caps: m.capabilities }, Object.values(spec.models).includes(m.name)));
 			}
 		}
 		if (step === "memory") {
@@ -213,7 +219,8 @@ export async function agentView(name, params) {
 		}
 		if (step === "tools") {
 			palette.append(h("h4", { class: "eyebrow" }, "Toolsets in this app"));
-			for (const t of o.toolsets) palette.append(item("tools", t.name, t.description || t.tools.map((x) => x.name).join(", "), { type: "tools", name: t.name }, spec.tools.includes(t.name)));
+			for (const t of o.toolsets) palette.append(item("tools", t.name, (t.source === "http" ? "HTTP · " : "") + (t.description || t.tools.map((x) => x.name).join(", ")), { type: "tools", name: t.name }, spec.tools.includes(t.name)));
+			palette.append(h("a", { class: "btn", href: "#/tool/new", style: { marginTop: "6px" } }, icon("plus"), "Create a tool"));
 			palette.append(h("h4", { class: "eyebrow" }, "MCP"));
 			palette.append(item("mcp", "MCP server", "connect any MCP server (stdio or HTTP)", { type: "mcp" }));
 		}
@@ -417,12 +424,18 @@ export async function agentView(name, params) {
 		const base = location.origin + location.pathname.replace(/\/$/, "");
 		const curl = `curl -s ${location.origin}/forja/api/agents/${original}/ask \\\n  -H 'Content-Type: application/json' \\\n  -d '{"text": "${tr("Hi! What can you do?")}", "session": "user-1"}'`;
 		const java = `String answer = forja.run(\n    AgentRunner.Request.agent("${original}", "user-1", text, List.of(), "my-app"),\n    event -> {}, Duration.ofMinutes(3)).output();`;
+		const openai = `from openai import OpenAI
+client = OpenAI(base_url="${location.origin}/forja/v1", api_key="forja")
+r = client.chat.completions.create(model="${original}", user="user-1",
+    messages=[{"role": "user", "content": "${tr("Hi! What can you do?")}"}])
+print(r.choices[0].message.content)`;
 		const copy = async (text, label) => { await navigator.clipboard.writeText(text).catch(() => null); toast(tr(`${label} copied`)); };
 		body.append(what("core"));
 		body.firstChild.replaceChildren(h("b", {}, "Take it anywhere"), tr("The agent is a YAML file and a few lines of Java. Download it as a project that runs on its own, call it from any system, or embed it in your code."));
 		body.append(h("div", { class: "ways" },
 			h("a", { class: "way", href: `api/agents/${enc}/export.zip?lang=${lang}`, download: `${original}.zip` }, swatch("data"), h("div", {}, h("b", {}, "Download as a project"), h("small", {}, "Spring Boot + Docker Compose with Ollama, ready to run")), icon("save")),
 			h("button", { class: "way", onclick: () => copy(curl, "curl") }, swatch("mcp"), h("div", {}, h("b", {}, "Call it over HTTP"), h("small", {}, "POST /ask from any language, n8n, a bot…")), icon("clip")),
+			h("button", { class: "way", onclick: () => copy(openai, "OpenAI") }, swatch("model"), h("div", {}, h("b", {}, "Use it as an OpenAI model"), h("small", {}, "any OpenAI client, LibreChat, Open WebUI, n8n…")), icon("clip")),
 			h("button", { class: "way", onclick: () => copy(java, "Java") }, swatch("tools"), h("div", {}, h("b", {}, "Use it in Java"), h("small", {}, "inject AgentRunner and call run")), icon("clip")),
 			h("button", { class: "way", onclick: () => copy(lastYaml || "", "YAML") }, swatch("knowledge"), h("div", {}, h("b", {}, "Share the YAML"), h("small", {}, "paste it into another Forja, or open a pull request")), icon("clip"))));
 		body.append(h("h4", { class: "eyebrow", style: { margin: "4px 0 8px" } }, "What the project contains"));

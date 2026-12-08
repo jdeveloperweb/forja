@@ -107,7 +107,7 @@ public class StudioApi {
 		out.put("models", this.models.list());
 		out.put("toolsets", this.catalog.toolsets()
 			.stream()
-			.map(t -> Map.of("name", t.name(), "description", t.description(), "tools", t.tools()))
+			.map(t -> Map.of("name", t.name(), "description", t.description(), "tools", t.tools(), "source", t.source() == null ? "code" : t.source()))
 			.toList());
 		out.put("agents", this.agents.list());
 		out.put("flows", this.flows.list());

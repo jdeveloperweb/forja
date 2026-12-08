@@ -1,5 +1,6 @@
 <!doctype html>
 <html lang="pt-BR">
+<script>document.documentElement.dataset.theme = localStorage.getItem("forja.theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
 <head>
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -12,8 +13,9 @@
 	<div class="shell">
 		<aside class="side" id="side">
 			<a class="brand" href="#/" id="brand"><span><b>Forja</b><small>agent studio</small></span></a>
+			<button class="find" id="find" type="button"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span data-t="Find or create">Find or create</span><kbd>Ctrl K</kbd></button>
 			<nav class="nav" id="nav"></nav>
-			<div class="foot" id="status"><span class="dot"></span>conectando…</div>
+			<div class="foot"><div id="status"><span class="dot"></span>conectando…</div><button class="theme" id="theme" type="button" title="Light / dark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></button></div>
 		</aside>
 		<main class="main" id="main"></main>
 	</div>
