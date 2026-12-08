@@ -891,15 +891,27 @@ pre.types { max-height: 360px; overflow: auto; font-size: 11px; }
 .integ-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 8px; }
 .integ-step { display: grid; gap: 8px; align-content: start; position: relative; padding-top: 18px; }
 .integ-step > b { font: 700 16px/1.2 var(--display); }
-.integ-step code.big { font-size: 14px; padding: 5px 8px; word-break: break-all; }
+.integ-step code.big { font-size: 13px; padding: 5px 8px; }
+.integ-step .integ-copy { flex-wrap: wrap; }
+.integ-know-head { display: flex; gap: 10px; align-items: center; }
+.integ-know-head .ic { flex: none; }
 .integ-step p { margin: 0; }
 .integ-n { position: absolute; top: 14px; right: 16px; font: 800 28px/1 var(--display); color: var(--molten); opacity: .35; }
 .warn-text { color: var(--warn, #b45309); }
-.integ-know { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.integ-know { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
 .integ-know p { margin: 8px 0 0; }
 .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .checklist li { display: flex; gap: 12px; align-items: flex-start; }
 .checklist .mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--muted); }
 .checklist li.done .mark { background: var(--ok, #15803d); border-color: transparent; color: #fff; }
 .checklist li.todo .mark { background: var(--molten); border-color: transparent; color: #fff; }
+.integ h4.integ-h { margin: 30px 0 12px; }
+.integ h4.integ-h:first-of-type { margin-top: 6px; }
+.integ-copy { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.integ-copy code { min-width: 0; overflow-wrap: anywhere; }
+.integ-copy .btn { flex: none; }
+.integ-step p code { white-space: nowrap; }
+.integ-step > b { padding-right: 34px; }
+.integ-tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.integ-tabs a { white-space: nowrap; }
 @media (max-width: 860px) { .integ-steps { grid-template-columns: 1fr; } }

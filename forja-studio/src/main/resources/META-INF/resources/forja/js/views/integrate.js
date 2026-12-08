@@ -44,7 +44,7 @@ export async function integrateView() {
 	const steps = h("div", { class: "integ-steps" },
 		h("div", { class: "card pad integ-step" },
 			h("span", { class: "integ-n" }, "1"), h("b", {}, "The address"),
-			h("div", { class: "row" }, h("code", { class: "big" }, origin), h("button", { class: "btn ghost sm", onclick: () => copy(origin, tr("Address")) }, icon("clip"))),
+			h("div", { class: "integ-copy" }, h("code", { class: "big" }, origin), h("button", { class: "btn ghost sm", title: tr("Copy"), onclick: () => copy(origin, tr("Address")) }, icon("clip"))),
 			local ? h("p", { class: "small warn-text" }, "This address only works on this computer. For other systems, run Forja on a server with a domain: ./forja.sh up --domain agents.yoursite.com")
 				: h("p", { class: "small muted" }, "Every API below starts with it.")),
 		h("div", { class: "card pad integ-step" },
@@ -56,7 +56,7 @@ export async function integrateView() {
 			pick, agentInfo));
 
 	// ---------------------------------------------------------------- how to call
-	const tabs = h("div", { class: "seg" });
+	const tabs = h("div", { class: "seg integ-tabs" });
 	const endpoint = h("div", { class: "endpoint card" });
 	const snippets = h("div", { class: "snips" });
 	const ask = h("input", { class: "input", value: tr("Hi! In one sentence, what can you do?") });
@@ -96,17 +96,21 @@ export async function integrateView() {
 
 	function render() {
 		const t = targets.find((x) => x.id === target);
-		agentInfo.replaceChildren(
-			t ? h("p", {}, t.spec.description || "") : null,
+		const isFlow = target.startsWith("flow:");
+		// a flow has no /ask of its own: it is called in the OpenAI or Anthropic format
+		if (isFlow && way === "simple") way = "openai";
+		agentInfo.replaceChildren(...[
+			t?.spec.description ? h("p", {}, t.spec.description) : null,
 			h("p", {}, tr("Its name is what you send as the agent (or model): "), h("code", {}, target)),
 			t?.kind === "agent" && t.spec.tools?.length ? h("p", {}, tr(`Tools: ${t.spec.tools.join(", ")}`)) : null,
-			t?.kind === "agent" && t.spec.confirm?.length ? h("p", { class: "warn-text" }, tr(`Asks for approval before: ${t.spec.confirm.join(", ")} (see “Actions that need a yes” below)`)) : null);
+			t?.kind === "agent" && t.spec.confirm?.length ? h("p", { class: "warn-text" }, tr(`Asks for approval before: ${t.spec.confirm.join(", ")} (see “Actions that need a yes” below)`)) : null,
+			isFlow ? h("p", {}, tr("A flow is called in the OpenAI or Anthropic format.")) : null].filter(Boolean));
 		const w = WAYS[way];
-		tabs.replaceChildren(...Object.entries(WAYS).map(([k, v]) => h("a", { href: "#", class: k === way ? "on" : "", onclick: (e) => { e.preventDefault(); way = k; render(); } }, tr(v.label))));
-		const main = way === "simple" ? `${w.base}/${target.startsWith("flow:") ? "<agent>" : target}/ask` : w.base;
+		tabs.replaceChildren(...Object.entries(WAYS).filter(([k]) => !(isFlow && k === "simple")).map(([k, v]) => h("a", { href: "#", class: k === way ? "on" : "", onclick: (e) => { e.preventDefault(); way = k; render(); } }, tr(v.label))));
+		const main = way === "simple" ? `${w.base}/${target}/ask` : w.base;
 		endpoint.replaceChildren(
 			h("div", { class: "eyebrow" }, tr(way === "simple" ? "Endpoint" : "Base URL")),
-			h("div", { class: "row" }, h("code", { class: "big" }, main), h("button", { class: "btn sm", onclick: () => copy(main, "URL") }, icon("clip"), tr("Copy"))),
+			h("div", { class: "integ-copy" }, h("code", { class: "big" }, main), h("button", { class: "btn sm", onclick: () => copy(main, "URL") }, icon("clip"), tr("Copy"))),
 			h("p", { class: "small muted", style: { margin: 0 } }, tr(w.for)));
 		snippets.replaceChildren(...blocks().map(([label, code]) => h("div", { class: "snip" },
 			h("div", { class: "snip-head" }, h("b", {}, tr(label)), h("button", { class: "btn ghost sm", onclick: () => copy(code, label) }, icon("clip"), tr("Copy"))),
@@ -159,10 +163,10 @@ export async function integrateView() {
 			h("div", {}, h("div", { class: "eyebrow" }, tr("Integrations")), h("h1", {}, tr("Use your agents from any system")),
 				h("p", { class: "lede" }, tr("A site, an app, a WhatsApp bot, a spreadsheet, an n8n flow: anything that makes an HTTP call can hand a message to an agent and get its answer. You need three things, and then one call.")))),
 
-		h("h4", { class: "eyebrow" }, "What you need"),
+		h("h4", { class: "eyebrow integ-h" }, "What you need"),
 		steps,
 
-		h("h4", { class: "eyebrow", style: { marginTop: "26px" } }, "Then make the call"),
+		h("h4", { class: "eyebrow integ-h" }, "Then make the call"),
 		tabs, endpoint,
 		h("div", { class: "connect-grid" },
 			h("div", {}, snippets),
@@ -172,7 +176,7 @@ export async function integrateView() {
 				h("div", { class: "row" }, ask, h("button", { class: "btn hot", onclick: tryIt }, icon("send"), "Send")),
 				out)),
 
-		h("h4", { class: "eyebrow", style: { marginTop: "26px" } }, "Good to know"),
+		h("h4", { class: "eyebrow integ-h" }, "Good to know"),
 		h("div", { class: "integ-know" },
 			know("memory", "Each person keeps their conversation",
 				"Send the same session for the same person: session (simple HTTP), user (OpenAI) or metadata.user_id (Anthropic). Use your own customer id. The agent remembers what was said and what it learned about them. Without it, each call stands alone; in the OpenAI and Anthropic formats you can then send the whole history yourself."),
@@ -185,7 +189,7 @@ export async function integrateView() {
 			know("crivo", "Changing an agent changes its answers",
 				"A change saved in the Studio is used on the next call. Before saving changes to an agent that is in use, run its tests: ./forja.sh crivo <agent>.")),
 
-		h("h4", { class: "eyebrow", style: { marginTop: "26px" } }, "Before going live"),
+		h("h4", { class: "eyebrow integ-h" }, "Before going live"),
 		h("div", { class: "card pad" },
 			h("ul", { class: "checklist" },
 				check(!local, "Forja on a server with a domain and HTTPS", "./forja.sh up --domain agents.yoursite.com"),
@@ -200,14 +204,14 @@ export async function integrateView() {
 				h("a", { class: "btn", href: "#/crivo" }, icon("crivo"), "Crivo"),
 				h("a", { class: "btn", href: "#/models" }, icon("key"), "Models & keys"))),
 
-		h("h4", { class: "eyebrow", style: { marginTop: "26px" } }, "Every address"),
+		h("h4", { class: "eyebrow integ-h" }, "Every address"),
 		h("div", { class: "card" }, h("table", { class: "tbl" },
 			h("tbody", {}, ref.map(([m, p, d]) => h("tr", {},
 				h("td", { class: "mono small" }, m), h("td", {}, h("code", {}, p)), h("td", { class: "small" }, tr(d))))))),
 		h("p", { class: "small muted" }, "Other ways out: on an agent's page, Take it anywhere downloads it as a project with its Dockerfile; a Java app can embed Forja (forja-studio) and call AgentRunner."));
 
 	function know(kind, title, text) {
-		return h("div", { class: "card pad" }, h("div", { class: "row" }, swatch(kind), h("b", {}, title)), h("p", { class: "small" }, text));
+		return h("div", { class: "card pad" }, h("div", { class: "integ-know-head" }, swatch(kind), h("b", {}, title)), h("p", { class: "small" }, text));
 	}
 
 	function check(done, title, how) {

@@ -292,6 +292,7 @@ const PT = {
 	"Apps": "Apps",
 	"Copy": "Copiar",
 	"Copied": "Copiado",
+	"A flow is called in the OpenAI or Anthropic format.": "Um fluxo é chamado no formato OpenAI ou Anthropic.",
 	"./forja.sh up --domain agents.yoursite.com": "./forja.sh up --domain agentes.seusite.com.br",
 	"./forja.sh crivo <agent>": "./forja.sh crivo <agente>",
 	"Integrations": "Integrações",
