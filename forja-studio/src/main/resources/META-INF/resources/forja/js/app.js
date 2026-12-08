@@ -2,7 +2,7 @@
 import { t as tr, lang, setLang, LANGS } from "./i18n.js";
 import { api } from "./api.js";
 import { h, icon, mark } from "./ui.js";
-import { homeView } from "./views/home.js";
+import { homeView, agentsView, flowsView } from "./views/home.js";
 import { agentView } from "./views/agent.js";
 import { flowView } from "./views/flow.js";
 import { playView } from "./views/play.js";
@@ -31,6 +31,8 @@ export async function refresh() {
 const NAV = [
 	["Build"],
 	["#/", "bench", "Workbench"],
+	["#/agents", "agent", "Agents"],
+	["#/flows", "flow", "Flows"],
 	["#/tools", "tools", "Tools"],
 	["#/play", "play", "Playground"],
 	["Measure"],
@@ -50,7 +52,7 @@ function renderNav(hash) {
 	nav.innerHTML = "";
 	for (const [href, ic, label] of NAV) {
 		if (!ic) { nav.append(h("div", { class: "grp" }, href)); continue; }
-		const on = href === "#/" ? hash === "#/" || hash.startsWith("#/agent") || hash.startsWith("#/flow")
+		const on = href === "#/" ? hash === "#/" : href === "#/agents" ? hash.startsWith("#/agent") : href === "#/flows" ? hash.startsWith("#/flow")
 			: href === "#/tools" ? hash.startsWith("#/tool") || hash.startsWith("#/script") : hash.startsWith(href);
 		nav.append(h("a", { href, class: on ? "on" : "", title: tr(label) }, icon(ic), h("span", {}, label),
 			href === "#/play" ? h("span", { class: "heat", id: "heat" }) : null));
@@ -78,6 +80,8 @@ async function route() {
 	let view;
 	switch (clean(page)) {
 		case "": view = homeView(); break;
+		case "agents": view = agentsView(); break;
+		case "flows": view = flowsView(); break;
 		case "agent": view = agentView(decodeURIComponent(clean(a)), params); break;
 		case "flow": view = flowView(decodeURIComponent(clean(a))); break;
 		case "play": view = playView(clean(a), decodeURIComponent(clean(b))); break;

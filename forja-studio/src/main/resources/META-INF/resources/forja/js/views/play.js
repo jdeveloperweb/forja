@@ -78,6 +78,8 @@ export async function playView(kind, name) {
 		h("div", { class: "chips" }, suggestions.map((t) => h("button", { class: "chip", onclick: () => { input.value = tr(t); send(); } }, t))));
 	const msgs = h("div", { class: "msgs" }, h("div", { class: "empty small" }, "Loading the history…"));
 	const input = h("textarea", { class: "input", rows: 1, placeholder: isFlow ? "What should the flow work on?" : tr(`Message ${spec.name}…`) });
+	const preset = sessionStorage.getItem("forja.ask");
+	if (preset) { input.value = preset; sessionStorage.removeItem("forja.ask"); }
 	const thumbs = h("div", { class: "thumbs" });
 	const sendBtn = h("button", { class: "btn primary", title: "Send (Enter)" }, icon("send"));
 	const file = h("input", { type: "file", accept: "image/*", multiple: true });

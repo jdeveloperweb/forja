@@ -145,7 +145,7 @@ export async function agentView(name, params) {
 	const saveBtn = h("button", { class: "btn primary", onclick: save }, icon("save"), "Save");
 	const el = h("div", { class: "builder" },
 		h("div", { class: "builder-top" },
-			h("a", { class: "btn ghost", href: "#/", title: "Back to the workbench" }, "←"),
+			h("a", { class: "btn ghost", href: "#/agents", title: "Back to the agents" }, "←"),
 			swatch("agent"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Agent"), titleEl), dirtyEl, stepsEl,
 			h("div", { style: { flex: 1 } }),
 			original ? h("button", { class: "btn danger ghost", onclick: del }, icon("trash")) : null,
@@ -497,7 +497,7 @@ print(r.choices[0].message.content)`;
 		if (!confirm(tr(`Delete the agent ${original}?`))) return;
 		await api.del(`/agents/${encodeURIComponent(original)}`);
 		await refresh();
-		location.hash = "#/";
+		location.hash = "#/agents";
 	}
 
 	setTimeout(render, 0);

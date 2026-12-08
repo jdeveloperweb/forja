@@ -561,7 +561,7 @@ export async function connectView() {
 				out,
 				h("div", { class: "eyebrow", style: { margin: "18px 0 8px" } }, "Other ways out"),
 				h("div", { class: "ways" },
-					h("a", { class: "way", href: "#/" }, swatch("data"), h("div", {}, h("b", {}, "Download an agent as a project"), h("small", {}, "on its page, tab Take it")), icon("save")),
+					h("a", { class: "way", href: "#/agents" }, swatch("data"), h("div", {}, h("b", {}, "Download an agent as a project"), h("small", {}, "on its page, tab Take it")), icon("save")),
 					h("div", { class: "way" }, swatch("agent"), h("div", {}, h("b", {}, "Embed it in Java"), h("small", {}, "add forja-studio and call AgentRunner")), icon("tools")),
 					h("div", { class: "way" }, swatch("mcp"), h("div", {}, h("b", {}, "Protect the API"), h("small", {}, "set FORJA_PASSWORD (or forja.api-key): clients send it as their API key")), icon("key"))))));
 }

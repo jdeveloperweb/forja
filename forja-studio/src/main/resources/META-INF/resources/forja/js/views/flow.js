@@ -53,7 +53,7 @@ export async function flowView(name) {
 
 	const el = h("div", { class: "builder" },
 		h("div", { class: "builder-top" },
-			h("a", { class: "btn ghost", href: "#/" }, "←"), swatch("flow"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Flow"), titleEl), dirtyEl,
+			h("a", { class: "btn ghost", href: "#/flows" }, "←"), swatch("flow"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Flow"), titleEl), dirtyEl,
 			h("span", { class: "muted small" }, "Steps run in order. Pull a wire from a step's dot to another to move it right after."),
 			h("div", { style: { flex: 1 } }),
 			original ? h("button", { class: "btn danger ghost", onclick: del }, icon("trash")) : null,
@@ -189,7 +189,7 @@ export async function flowView(name) {
 	async function del() {
 		if (!confirm(tr(`Delete the flow ${original}?`))) return;
 		await api.del(`/flows/${encodeURIComponent(original)}`);
-		location.hash = "#/";
+		location.hash = "#/flows";
 	}
 
 	setTimeout(render, 0);
