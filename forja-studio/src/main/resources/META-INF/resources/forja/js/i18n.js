@@ -730,6 +730,7 @@ const PT_PATTERNS = [
 	[/^Asks for approval before: (.+) \(see “Actions that need a yes” below\)$/, "Pede aprovação antes de: $1 (veja “Ações que precisam de um sim” abaixo)"],
 	[/^\(no answer: (.+)\)$/, "(sem resposta: $1)"],
 	[/^— (.+), the same call another system would make$/, "— $1, a mesma chamada que outro sistema faria"],
+	[/^answered with code without calling (.+): Forja ran that code$/, (m, t) => `respondeu com código sem chamar ${t}: a Forja rodou esse código`],
 	[/^answered without calling (.+): asked again$/, (m, t) => `respondeu sem chamar ${t.replace(/ or /g, " ou ")}: pediu de novo`],
 	[/^its own model · (.+)$/, "o modelo dele · $1"],
 	[/^lab · (.+)$/, "laboratório · $1"],

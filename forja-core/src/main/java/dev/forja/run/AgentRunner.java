@@ -432,6 +432,9 @@ public class AgentRunner {
 		/** The tools this agent must use before its answer counts (its options.mustUse). */
 		private List<String> mustUse = List.of();
 
+		/** The agent's toolsets: Forja calls a mustUse tool itself when the agent wrote code but did not run it. */
+		private List<String> toolsets = List.of();
+
 		/** The language the answer must be in, when known: repeated when the agent is asked again. */
 		private String answerLanguage;
 
@@ -502,6 +505,7 @@ public class AgentRunner {
 					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
 					this.mustUse = spec.options().mustUse() == null ? List.of() : spec.options().mustUse();
 					this.codeOnly = spec.options().codeOnly();
+					this.toolsets = spec.tools();
 					this.answerLanguage = spec.answerLanguage(this.request.text());
 					if (this.request.session() != null) {
 						sessionId = sessionKey(spec.name(), this.request.session());
@@ -550,6 +554,17 @@ public class AgentRunner {
 						if (dropped.isBlank() && output != null) {
 							dropped = output;
 						}
+						// small models often write the code as the answer instead of calling the tool:
+						// Forja runs that code itself, and a passing run lets the answer through
+						if (never && runWrittenCode(dropped)) {
+							synchronized (this.held) {
+								this.held.clear();
+								this.held.add(Map.entry("", dropped));
+							}
+							output = dropped;
+							break;
+						}
+						never = this.mustUseOk == null;
 						output = null;
 						status = "failed";
 						if (attempt >= MUST_USE_ATTEMPTS) {
@@ -569,7 +584,8 @@ public class AgentRunner {
 						input = this.request.text() + "\n\n" + (never
 								? "[Forja] Your last answer did not call " + tools
 										+ ". Your next reply must be a call to " + tools + ", not text: call it now, then answer only from its real result."
-								: "[Forja] Your last " + tools + " call failed:\n" + clip(this.mustUseFeedback, 800)
+								: (this.autoRan ? "[Forja] You answered with code without calling " + tools + ", so Forja ran it and it failed:\n"
+										: "[Forja] Your last " + tools + " call failed:\n") + clip(this.mustUseFeedback, 800)
 										+ "\nFix it, call " + tools + " again with the fixed version, and answer only after"
 										+ " it passes, showing exactly what passed.")
 								+ (this.answerLanguage == null ? "" : " Answer in " + this.answerLanguage + ".");
@@ -935,6 +951,7 @@ public class AgentRunner {
 				return;
 			}
 			this.mustUseOk = ok;
+			this.autoRan = false;
 			if (ok) {
 				releaseText();
 			}
@@ -944,6 +961,58 @@ public class AgentRunner {
 				this.mustUseFeedback = plain.length() > 800 ? "…" + plain.substring(plain.length() - 800) : plain;
 				this.holdText = true;
 			}
+		}
+
+		/** Whether the last mustUse verdict came from code Forja ran on the agent's behalf. */
+		private volatile boolean autoRan;
+
+		/**
+		 * The agent answered with code instead of calling its mustUse tool: when that tool takes
+		 * the code (a {@code code} argument, like runCode), Forja runs the code written in the
+		 * answer, shows the call in the trace, and records its verdict as if the agent had made it.
+		 *
+		 * @return whether the code ran and passed
+		 */
+		private boolean runWrittenCode(String answer) {
+			String code = CodeAnswer.code(answer);
+			if (code == null) {
+				return false;
+			}
+			for (org.springframework.ai.tool.ToolCallback tool : AgentRunner.this.catalog.callbacks(this.toolsets)) {
+				String name = tool.getToolDefinition().name();
+				if (!this.mustUse.contains(name) || !tool.getToolDefinition().inputSchema().contains("\"code\"")) {
+					continue;
+				}
+				String args = tools.jackson.databind.json.JsonMapper.shared().writeValueAsString(Map.of("code", code));
+				synchronized (this) {
+					this.toolCalls++;
+					this.repairs++;
+				}
+				this.usedTools.add(name);
+				emit("", "repair", Map.of("kind", "auto-run", "detail",
+						"answered with code without calling " + name + ": Forja ran that code", "dropped", ""));
+				long start = System.currentTimeMillis();
+				emit("", "tool.started", Map.of("name", name, "arguments", args, "block", block(this.topAgent, name)));
+				String result;
+				boolean ok;
+				try {
+					result = nullToEmpty(tool.call(args));
+					ok = passed(result);
+				}
+				catch (RuntimeException ex) {
+					result = message(ex);
+					ok = false;
+				}
+				boolean hold = this.holdText;
+				mustUseResult(name, ok, result);
+				this.autoRan = true;
+				this.holdText = hold;
+				emit("", "tool.completed", Map.of("name", name, "block", block(this.topAgent, name), "ms",
+						System.currentTimeMillis() - start, "ok", ok, "result",
+						result.length() > MAX_TOOL_RESULT ? result.substring(0, MAX_TOOL_RESULT) + "…" : result));
+				return ok;
+			}
+			return false;
 		}
 
 		/** The words held while a mustUse tool was owed go out, in order. */

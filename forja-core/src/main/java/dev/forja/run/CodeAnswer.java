@@ -50,6 +50,28 @@ public final class CodeAnswer {
 		return "```" + lang + "\n" + String.join("\n\n", blocks) + "\n```";
 	}
 
+	/**
+	 * The code written in an answer, checks included, ready to run: its fenced blocks one after
+	 * the other, or the whole answer when it is bare code. Null when the answer holds no code.
+	 */
+	public static String code(String answer) {
+		if (answer == null || answer.isBlank()) {
+			return null;
+		}
+		Matcher m = FENCE.matcher(answer);
+		List<String> blocks = new ArrayList<>();
+		while (m.find()) {
+			if (!m.group(2).isBlank()) {
+				blocks.add(m.group(2).stripTrailing());
+			}
+		}
+		if (!blocks.isEmpty()) {
+			return String.join("\n\n", blocks);
+		}
+		String bare = answer.strip();
+		return bare.lines().filter(l -> !l.isBlank()).allMatch(CodeAnswer::codeLike) ? bare : null;
+	}
+
 	private static final Pattern CODE_LINE = Pattern.compile(
 			"[;{}]\\s*$|^\\s*(//|/\\*|\\*|#|import |export |const |let |var |function |class |interface |type |return|if ?\\(|for ?\\(|while ?\\(|public |private |def |print\\(|console\\.)|^\\s*[)\\]}]");
 

@@ -40,6 +40,14 @@ class CodeAnswerTest {
 	}
 
 	@Test
+	void theCodeToRunKeepsTheChecks() {
+		assertThat(CodeAnswer.code("Aqui:\n```ts\nconst a = 1;\nreturn [{ case: \"a\", got: a, expected: 1 }];\n```\nPronto."))
+			.isEqualTo("const a = 1;\nreturn [{ case: \"a\", got: a, expected: 1 }];");
+		assertThat(CodeAnswer.code("console.log(1);")).isEqualTo("console.log(1);");
+		assertThat(CodeAnswer.code("Não consegui.")).isNull();
+	}
+
+	@Test
 	void anUnclosedFenceStillCounts() {
 		assertThat(CodeAnswer.of("```ts\nconst x = 1;\n")).isEqualTo("```ts\nconst x = 1;\n```");
 	}
