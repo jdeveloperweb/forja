@@ -869,3 +869,15 @@ pre.types { max-height: 360px; overflow: auto; font-size: 11px; }
 .tk-t { color: #d2a8ff; }
 .tk-c { color: #6b7480; font-style: italic; }
 @keyframes md-pulse { 50% { opacity: .35; } }
+
+/* ---------- Evals ---------- */
+.msg .after-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.crivo-verdict { display: inline-block; font: 600 10.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 4px 7px; border-radius: 20px; }
+.crivo-verdict.ok { background: var(--good-wash, #e8f5ee); color: var(--good, #2f7d55); }
+.crivo-verdict.no { background: var(--bad-wash); color: var(--bad); }
+.crivo-guide { margin-top: 14px; }
+.crivo-guide summary { cursor: pointer; }
+.crivo-guide table { margin: 10px 0; }
+.crivo-guide td { vertical-align: top; padding: 6px 8px; }
+.crivo-guide td code { white-space: nowrap; }
+.crivo-guide pre { white-space: pre; overflow-x: auto; }

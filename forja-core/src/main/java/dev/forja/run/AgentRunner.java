@@ -538,7 +538,14 @@ public class AgentRunner {
 						// the answer only counts once the required tool ran and its last call passed
 						String tools = String.join(" or ", mustUse);
 						boolean never = this.mustUseOk == null;
-						this.held.clear();
+						String dropped;
+						synchronized (this.held) {
+							dropped = this.held.stream().map(Map.Entry::getValue).collect(java.util.stream.Collectors.joining());
+							this.held.clear();
+						}
+						if (dropped.isBlank() && output != null) {
+							dropped = output;
+						}
 						output = null;
 						status = "failed";
 						if (attempt >= MUST_USE_ATTEMPTS) {
@@ -550,9 +557,11 @@ public class AgentRunner {
 						synchronized (this) {
 							this.repairs++;
 						}
+						// what was dropped goes in the x-ray, so you can see why the answer did not count
 						emit("", "repair", Map.of("kind", "must-use", "detail", never
 								? "answered without calling " + tools + ": asked again"
-								: "last " + tools + " call failed: asked to fix it and run again"));
+								: "last " + tools + " call failed: asked to fix it and run again", "dropped",
+								clip(dropped.strip(), 600)));
 						input = this.request.text() + "\n\n" + (never
 								? "[Forja] Your last answer did not call " + tools
 										+ ". Your next reply must be a call to " + tools + ", not text: call it now, then answer only from its real result."

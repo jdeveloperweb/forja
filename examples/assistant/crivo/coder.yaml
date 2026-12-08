@@ -1,0 +1,19 @@
+cases:
+  - id: escreva-um-codigo-de-um-encurtador-de
+    input: "escreva um codigo de um encurtador de url em python"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: Brazilian Portuguese
+      # answer: ["(?i)a word the answer must have"]
+      # judge: what a good answer does, in plain words
+      # maxSeconds: 120
+  - id: escreva-um-codigo-de-um-encurtador-de-2
+    input: "escreva um codigo de um encurtador de url em python"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: Brazilian Portuguese
+      # answer: ["(?i)a word the answer must have"]
+      # judge: what a good answer does, in plain words
+      # maxSeconds: 120

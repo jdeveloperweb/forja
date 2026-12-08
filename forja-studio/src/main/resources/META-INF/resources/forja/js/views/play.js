@@ -188,6 +188,19 @@ export async function playView(kind, name) {
 		running.controller.abort();
 	}
 
+	/** Turns a question and the tools its answer used into a Crivo case, then offers to open it. */
+	async function makeTest(btn, question, tools) {
+		btn.disabled = true;
+		try {
+			const r = await api.post(`/crivo/${encodeURIComponent(name)}/cases`, { input: question, tools });
+			btn.replaceChildren(icon("crivo"), tr(`In the Crivo: ${r.id}`));
+			btn.onclick = () => { location.hash = `#/crivo/${encodeURIComponent(name)}`; };
+			btn.title = tr("Open the Crivo to add what a good answer must have (answer, judge)");
+			btn.disabled = false;
+		}
+		catch (e) { btn.disabled = false; toast(e.message, true); }
+	}
+
 	// ---------- one run, live or read back ----------
 
 	/**
@@ -212,6 +225,7 @@ export async function playView(kind, name) {
 		loopReset();
 
 		let draft = "";
+		const usedTools = new Set(); // tools the agent itself called: what a test of this answer expects
 		let modelBlock = "model:chat";
 		const toolBlock = new Map();
 		let lastStep = null;
@@ -282,6 +296,7 @@ export async function playView(kind, name) {
 					if (!sub) { renderInto(answer, draft); answer.classList.remove("thinking"); loopAt("answer"); if (live) scroll(); }
 					break;
 				case "tool.started":
+					if (!sub && !isFlow) usedTools.add(d.name);
 					status(tr(`using ${d.name}`));
 					toolBlock.set(d.name, d.block);
 					if (isFlow) { if (lastStep) track.tool(lastStep, d.name); }
@@ -313,7 +328,9 @@ export async function playView(kind, name) {
 					if (e.type === "run.failed") { answer.classList.add("failed"); answer.textContent = d.error ? tr(d.error) : tr("The run failed."); }
 						else if (d.output || draft) renderInto(answer, d.output || draft); else answer.textContent = tr("(no answer)");
 						bot.append(metaLine(d));
-						bot.append(h("button", { class: "btn ghost sm again", title: "Send the same message again, with the model picked in the lab", onclick: () => { if (running) return; input.value = text; send(); } }, icon("route"), "Ask again"));
+						bot.append(h("div", { class: "after-row" },
+							h("button", { class: "btn ghost sm again", title: "Send the same message again, with the model picked in the lab", onclick: () => { if (running) return; input.value = text; send(); } }, icon("route"), "Ask again"),
+							!isFlow && e.type === "run.completed" ? h("button", { class: "btn ghost sm again", title: "Save this question as a Crivo case: it checks the same tools are used, in the same language, every time", onclick: (ev) => makeTest(ev.currentTarget, text, [...usedTools]) }, icon("crivo"), "Make it a test") : null));
 					summary.replaceChildren(h("span", {}, tr(`x-ray · ${traceBox.children.length} events · ${fmtMs(d.durationMs)}`)));
 					break;
 			}

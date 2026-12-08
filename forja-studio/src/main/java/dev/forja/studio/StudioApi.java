@@ -384,6 +384,44 @@ public class StudioApi {
 		return emitter;
 	}
 
+	/** Turns a conversation into a case: the Playground's "Make it a test". */
+	@PostMapping("/crivo/{agent}/cases")
+	public Map<String, Object> addCrivoCase(@PathVariable String agent, @RequestBody CaseBody body) {
+		String language = body.language() != null ? body.language() : dev.forja.spec.Languages.detect(body.input());
+		boolean toolsPass = body.toolsPass() != null ? body.toolsPass()
+				: !this.agents.get(agent).options().mustUse().isEmpty();
+		String id = this.crivo.addCase(agent, body.input(), body.tools(), toolsPass, language);
+		return Map.of("id", id);
+	}
+
+	/**
+	 * Runs the Crivo and waits for the verdict: for scripts and CI. 200 when every model passed,
+	 * 422 when one did not, with the failing cases and why. With no models, the agent's own.
+	 */
+	@PostMapping("/crivo/{agent}/check")
+	public org.springframework.http.ResponseEntity<Map<String, Object>> checkCrivo(@PathVariable String agent,
+			@RequestBody(required = false) Map<String, List<String>> body) {
+		List<String> chosen = body == null ? List.of() : body.getOrDefault("models", List.of());
+		if (chosen.isEmpty()) {
+			AgentSpec spec = this.agents.get(agent);
+			if (spec.models() == null || spec.models().chat() == null) {
+				throw new IllegalArgumentException("Agent " + agent + " has no chat model: pass \"models\"");
+			}
+			chosen = List.of(spec.models().chat());
+		}
+		List<Crivo.ModelResult> results = this.crivo.run(agent, chosen, null);
+		boolean ok = !results.isEmpty() && results.stream().allMatch(Crivo.ModelResult::ok);
+		Map<String, Object> out = new java.util.LinkedHashMap<>();
+		out.put("agent", agent);
+		out.put("ok", ok);
+		out.put("minScore", this.crivo.spec(agent).minScore());
+		out.put("models", results);
+		return org.springframework.http.ResponseEntity.status(ok ? 200 : 422).body(out);
+	}
+
+	public record CaseBody(String input, List<String> tools, Boolean toolsPass, String language) {
+	}
+
 	// ---- data ----
 
 	@DeleteMapping("/data/{kind}")

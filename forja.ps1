@@ -7,6 +7,7 @@
 #   forja pull qwen2.5:14b
 #   forja password        troca a senha (ou cria uma)
 #   forja update          baixa a versão nova e sobe de novo
+#   forja crivo coder     roda os testes (evals) do agente; sai com erro se não passar
 #   forja down            para tudo (agentes, modelos e conversas ficam guardados)
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
@@ -138,5 +139,35 @@ switch ($cmd) {
 		if (Get-Command git -ErrorAction SilentlyContinue) { Say "Baixando a versão nova…"; git pull --ff-only }
 		Invoke-Compose up -d --build --remove-orphans; Ok "Atualizado. Seus agentes continuam lá."; Show-Urls
 	}
-	default { Get-Content $PSCommandPath -TotalCount 10 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
+	{ $_ -in "crivo", "test" } {
+		if (-not $rest.Count) { Die "Diga o agente: forja crivo coder [modelo...]" }
+		$agent = $rest[0]
+		$models = if ($rest.Count -gt 1) { @($rest[1..($rest.Count - 1)]) } else { @() }
+		$url = Get-EnvValue FORJA_PUBLIC_URL
+		$base = if ($url) { $url.TrimEnd("/") } else { "http://localhost:$(Get-EnvValue FORJA_PORT)" }
+		$headers = @{}
+		$pw = Get-EnvValue FORJA_PASSWORD
+		if ($pw) { $headers.Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("forja:$pw")) }
+		Say "Passando $agent pelo Crivo... (cada caso é uma execução de verdade: pode levar minutos)"
+		$body = @{ models = $models } | ConvertTo-Json -Compress
+		try {
+			$r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/forja/api/crivo/$agent/check" -Headers $headers `
+				-ContentType "application/json; charset=utf-8" -Body ([Text.Encoding]::UTF8.GetBytes($body)) -TimeoutSec 7200
+			$code = [int]$r.StatusCode; $text = $r.Content
+		}
+		catch {
+			$resp = $_.Exception.Response
+			if (-not $resp) { Die "O Studio não respondeu em $base (ele está no ar? forja status)" }
+			$code = [int]$resp.StatusCode
+			$text = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd()
+		}
+		$result = $text | ConvertFrom-Json
+		foreach ($m in $result.models) {
+			$mark = if ($m.ok) { "✓" } else { "✗" }
+			Write-Host "  $mark $($m.model): $($m.score) pontos, $($m.passed)/$($m.cases) casos (mínimo $($result.minScore))"
+			foreach ($f in $m.failures) { Write-Host "      ✗ $($f.case): $(($f.notes) -join '; ')" }
+		}
+		if ($code -eq 200) { Ok "$agent passou no Crivo." } elseif ($code -eq 422) { Die "$agent não passou no Crivo." } else { Die "O Crivo respondeu HTTP $code." }
+	}
+	default { Get-Content $PSCommandPath -TotalCount 11 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
 }

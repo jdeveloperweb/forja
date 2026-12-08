@@ -222,7 +222,7 @@ export async function crivoView(name) {
 
 	const el = h("div", { class: "page" },
 		head("Crivo", agentSelect(agent, (v) => (location.hash = `#/crivo/${enc(v)}`))),
-		h("p", { class: "lesson" }, "The Crivo is a sieve: the same test cases, run against each model you pick, scored on whether it called the right tools with the right arguments and answered what was expected. Use it to choose the smallest model that does the job."),
+		h("p", { class: "lesson" }, "The Crivo is a sieve: the same test cases, run against each model you pick, scored on whether it called the right tools with the right arguments and answered what was expected. Use it to choose the smallest model that does the job, and to check a change before it goes to production."),
 		h("div", { class: "split" },
 			h("div", {},
 				h("h4", { class: "eyebrow" }, "Models to put through"),
@@ -239,7 +239,8 @@ export async function crivoView(name) {
 				h("h4", { class: "eyebrow" }, "Test cases (YAML)"), yaml,
 				h("div", { class: "row", style: { marginTop: "8px" } },
 					h("button", { class: "btn", onclick: async () => { try { await api.put(`/crivo/${enc(agent)}`, { yaml: yaml.value }); toast("Saved"); } catch (e) { toast(e.message, true); } } }, icon("save"), "Save cases"),
-					h("span", { class: "small muted" }, "expect: tools, notTools (\"*\" = none), args (regex), answer (regex)")))));
+					h("span", { class: "small muted" }, "Tip: in the Playground, “Make it a test” turns a conversation into a case.")),
+				crivoGuide(agent))));
 
 	function renderBoard(rows) {
 		board.innerHTML = "";
@@ -272,7 +273,7 @@ export async function crivoView(name) {
 				const d = e.data || {};
 				if (e.type === "crivo.model") line(e.t, [h("b", {}, d.model), tr(` loaded in ${fmtMs(d.loadMs)}, ${d.cases} cases`)]);
 				if (e.type === "crivo.case") line(e.t, [tr(`${d.passed ? "✓" : "✗"} ${d.case} `), h("small", {}, tr(`${d.score} pts · ${fmtMs(d.durationMs)}${d.notes?.length ? " · " + d.notes.join("; ") : ""}`))], d.passed ? "" : "repair");
-				if (e.type === "crivo.result") line(e.t, [h("b", {}, tr(`${d.model}: ${d.score}`)), tr(` · ${d.passed}/${d.cases} passed · ${d.tokensPerSecond} tok/s`)]);
+				if (e.type === "crivo.result") line(e.t, [h("b", {}, tr(`${d.model}: ${d.score}`)), tr(` · ${d.passed}/${d.cases} passed · ${d.tokensPerSecond} tok/s`), " ", h("span", { class: "crivo-verdict " + (d.ok ? "ok" : "no") }, d.ok ? "approved" : "not approved")], d.ok ? "" : "repair");
 				if (e.type === "crivo.done" && d.error) line(e.t, d.error, "fail");
 			}, controller.signal);
 		}
@@ -286,6 +287,33 @@ export async function crivoView(name) {
 
 	renderBoard(data.leaderboard || []);
 	return { el, cleanup: () => controller?.abort() };
+}
+
+/** What a case can check, and how to run the Crivo before shipping. */
+function crivoGuide(agent) {
+	const rows = [
+		["tools: [addTask]", "these tools must be called"],
+		["notTools: [\"*\"]", "no tool at all (or name the ones it must not call)"],
+		["args: { addTask: { title: \"(?i)passport\" } }", "a regex each argument must match"],
+		["answer: [\"(?i)passport\"]", "regexes the answer must match"],
+		["toolsPass: true", "the last call of each tool worked: no error, its { got, expected } checks right"],
+		["language: pt-BR", "the answer is in this language"],
+		["maxSeconds: 60", "the answer came in time"],
+		["judge: Explains the steps and gives a date.", "a model reads the answer and says whether it does this"],
+	];
+	const ci = `./forja.sh crivo ${agent}              # Linux/macOS (forja crivo ${agent} on Windows)
+./forja.sh crivo ${agent} qwen2.5:7b   # on one model
+
+# from any CI: 200 = approved, 422 = not approved
+curl -fsS -X POST -u forja:YOUR_PASSWORD \\
+  https://your-server/forja/api/crivo/${agent}/check`;
+	return h("details", { class: "card pad crivo-guide" },
+		h("summary", {}, h("b", {}, "What a case can check"), h("span", { class: "muted small" }, " · and how to check before production")),
+		h("table", { class: "tbl" }, h("tbody", {}, rows.map(([k, v]) => h("tr", {}, h("td", {}, h("code", {}, k)), h("td", { class: "small" }, v))))),
+		h("p", { class: "small muted" }, "A case passes with 80 points or more and every check above that it uses. Change the bar with minScore: 90 at the top of the file; judgeModel: picks the model that judges (by default, the one under test)."),
+		h("h4", { class: "eyebrow" }, "Before production"),
+		h("p", { class: "small" }, "Run it after changing the agent, its model or its tools. It exits with an error when a case fails, so a deploy script or a CI job can stop there."),
+		h("pre", { class: "yaml" }, ci));
 }
 
 // ---------------------------------------------------------------- models

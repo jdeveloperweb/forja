@@ -11,6 +11,8 @@
 #   ./forja.sh logs          acompanha os logs
 #   ./forja.sh pull qwen2.5:14b   baixa mais um modelo
 #   ./forja.sh password      troca a senha
+#   ./forja.sh crivo coder   roda os testes (evals) do agente; sai com erro se não passar
+#   ./forja.sh crivo coder qwen2.5:7b qwen2.5:14b   ...em cada modelo
 #   ./forja.sh update        baixa a versão nova do código e sobe de novo
 #   ./forja.sh down          para tudo (agentes, modelos e conversas ficam guardados)
 set -euo pipefail
@@ -183,6 +185,41 @@ cmd_pull() {
   ok "Pronto: já aparece no Studio, em Modelos e chaves."
 }
 
+# Roda o Crivo de um agente e espera o veredito. Sai com 0 quando passou e 1 quando não:
+# use antes de mandar uma mudança para produção (num CI, num hook, à mão).
+cmd_crivo() {
+  [ $# -gt 0 ] || die "Diga o agente: ./forja.sh crivo coder [modelo…]"
+  local agent=$1; shift
+  local base pw models="" out code
+  base=$(base_url); pw=$(env_get FORJA_PASSWORD)
+  for m in "$@"; do models="$models${models:+,}\"$m\""; done
+  out=$(mktemp)
+  say "Passando ${B}$agent${N} pelo Crivo… ${D}(cada caso é uma execução de verdade: pode levar minutos)${N}"
+  local auth=(); [ -n "$pw" ] && auth=(-u "forja:$pw")
+  code=$(curl -sS -o "$out" -w '%{http_code}' --max-time 7200 -X POST -H 'Content-Type: application/json' \
+    ${auth[@]+"${auth[@]}"} -d "{\"models\":[${models}]}" "$base/forja/api/crivo/$agent/check") \
+    || { rm -f "$out"; die "O Studio não respondeu em $base (ele está no ar? ./forja.sh status)"; }
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$out" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1], encoding="utf-8"))
+for m in r.get("models", []):
+    mark = "\u2713" if m.get("ok") else "\u2717"
+    print(f"  {mark} {m['model']}: {m['score']} pontos, {m['passed']}/{m['cases']} casos (mínimo {r.get('minScore')})")
+    for f in m.get("failures", []):
+        print(f"      \u2717 {f['case']}: {'; '.join(f.get('notes') or []) or str(f.get('score'))}")
+PY
+  else
+    cat "$out"; echo
+  fi
+  rm -f "$out"
+  case "$code" in
+    200) ok "$agent passou no Crivo." ;;
+    422) die "$agent não passou no Crivo." ;;
+    *) die "O Crivo respondeu HTTP $code." ;;
+  esac
+}
+
 cmd_update() {
   need_docker
   if [ -d ../.git ] || [ -d .git ]; then say "Baixando a versão nova…"; git pull --ff-only; fi
@@ -200,5 +237,6 @@ case "${1:-help}" in
   password) shift; cmd_password "$@" ;;
   pull) shift; cmd_pull "$@" ;;
   update) cmd_update ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
+  crivo|test) shift; cmd_crivo "$@" ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

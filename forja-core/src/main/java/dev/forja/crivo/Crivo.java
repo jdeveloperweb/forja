@@ -99,8 +99,11 @@ public class Crivo {
 				AgentRunner.Result result = this.runner.run(
 						new AgentRunner.Request(agent, null, null, c.input(), List.of(), model, "crivo"), null,
 						Duration.ofMinutes(5));
+				CrivoScore.Verdict verdict = c.expect().judge() == null || c.expect().judge().isBlank() ? null
+						: judge(spec.judgeModel() == null || spec.judgeModel().isBlank() ? model : spec.judgeModel(),
+								c.input(), result.output(), c.expect().judge());
 				CrivoScore.Score score = CrivoScore.score(c.expect(), result.trace(), result.output(),
-						result.completed());
+						result.completed(), result.record().durationMs(), verdict, spec.minScore());
 				CaseResult cr = new CaseResult(c.id(), score.points(), score.passed(), result.record().durationMs(),
 						result.record().ttftMs(), result.record().completionTokens(), result.record().modelMs(),
 						result.record().toolCalls(), result.record().repairs(), score.notes(), result.record().id(),
@@ -124,7 +127,7 @@ public class Crivo {
 				data.put("notes", cr.notes());
 				emit(sink, t0, "crivo.case", data);
 			}
-			ModelResult mr = ModelResult.of(model, loadMs, cases);
+			ModelResult mr = ModelResult.of(model, loadMs, cases, spec.minScore());
 			results.add(mr);
 			emit(sink, t0, "crivo.result", JSON.convertValue(mr, Map.class));
 		}
@@ -183,6 +186,120 @@ public class Crivo {
 				: this.jdbc.sql("DELETE FROM forja_crivo WHERE agent = ?").param(agent).update();
 	}
 
+	/**
+	 * Asks a model whether an answer does what the rubric says. It answers in JSON; anything
+	 * else counts as "no", with what it said as the reason.
+	 */
+	CrivoScore.Verdict judge(String model, String input, String output, String rubric) {
+		String prompt = """
+				You grade the answer of an AI agent. Be strict and fair: judge only what the rubric asks.
+
+				The user asked:
+				<<<
+				%s
+				>>>
+
+				The agent answered:
+				<<<
+				%s
+				>>>
+
+				Rubric: %s
+
+				Reply with only this JSON: {"pass": true or false, "reason": "one short sentence"}""".formatted(
+				input, output == null ? "" : output, rubric);
+		try {
+			String text = this.models.chat(model, 0.0, OllamaModels.DEFAULT_CONTEXT)
+				.call(new Prompt(prompt))
+				.getResult()
+				.getOutput()
+				.getText();
+			text = text == null ? "" : text.strip();
+			java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\{[\\s\\S]*}").matcher(text);
+			if (m.find()) {
+				try {
+					var node = JSON.readTree(m.group());
+					boolean pass = node.path("pass").asBoolean(false);
+					String reason = node.path("reason").asString("");
+					return new CrivoScore.Verdict(pass, reason.isBlank() ? (pass ? "ok" : "no reason given") : reason);
+				}
+				catch (RuntimeException ex) {
+					// fall through
+				}
+			}
+			return new CrivoScore.Verdict(false, "unreadable verdict: " + (text.length() > 120 ? text.substring(0, 120) + "…" : text));
+		}
+		catch (RuntimeException ex) {
+			return new CrivoScore.Verdict(false, "the judge failed: " + ex.getMessage());
+		}
+	}
+
+	/**
+	 * Adds a case to an agent's file, keeping what is there (comments included). It is written
+	 * out with the checks it can know, and the others as comments to fill in.
+	 */
+	public String addCase(String agent, String input, List<String> tools, boolean toolsPass, String language) {
+		if (input == null || input.isBlank()) {
+			throw new IllegalArgumentException("The case needs an input");
+		}
+		CrivoSpec spec = spec(agent);
+		String base = slug(input);
+		String id = base;
+		for (int i = 2; true; i++) {
+			String candidate = id;
+			if (spec.cases().stream().noneMatch(c -> candidate.equals(c.id()))) {
+				break;
+			}
+			id = base + "-" + i;
+		}
+		StringBuilder c = new StringBuilder();
+		c.append("  - id: ").append(id).append('\n');
+		c.append("    input: ").append(JSON.writeValueAsString(input.strip())).append('\n');
+		c.append("    expect:\n");
+		if (tools != null && !tools.isEmpty()) {
+			c.append("      tools: [").append(String.join(", ", tools)).append("]\n");
+			if (toolsPass) {
+				c.append("      toolsPass: true\n");
+			}
+		}
+		else {
+			c.append("      notTools: [\"*\"]\n");
+		}
+		if (language != null && !language.isBlank()) {
+			c.append("      language: ").append(language).append('\n');
+		}
+		c.append("      # answer: [\"(?i)a word the answer must have\"]\n");
+		c.append("      # judge: what a good answer does, in plain words\n");
+		c.append("      # maxSeconds: 120\n");
+
+		String text = specText(agent).replaceAll("(?m)^cases:\\s*\\[\\s*]\\s*$", "cases:");
+		if (!text.isEmpty() && !text.endsWith("\n")) {
+			text += "\n";
+		}
+		java.util.regex.Matcher head = java.util.regex.Pattern.compile("(?m)^cases:\\s*$").matcher(text);
+		if (!head.find()) {
+			saveSpecText(agent, text + "cases:\n" + c);
+			return id;
+		}
+		// the case goes at the end of the cases list, before the next top-level key if there is one
+		int from = text.indexOf('\n', head.end()) + 1;
+		java.util.regex.Matcher next = java.util.regex.Pattern.compile("(?m)^[^\\s#-]").matcher(text);
+		int at = from == 0 ? text.length() : (next.find(from) ? next.start() : text.length());
+		saveSpecText(agent, text.substring(0, at) + c + text.substring(at));
+		return id;
+	}
+
+	private static String slug(String input) {
+		String plain = java.text.Normalizer.normalize(input.toLowerCase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD)
+			.replaceAll("\\p{M}", "")
+			.replaceAll("[^a-z0-9]+", "-")
+			.replaceAll("(^-+|-+$)", "");
+		if (plain.length() > 40) {
+			plain = plain.substring(0, 40).replaceAll("-[^-]*$", "");
+		}
+		return plain.isEmpty() ? "case" : plain;
+	}
+
 	private long warmUp(String model) {
 		long start = System.currentTimeMillis();
 		try {
@@ -210,10 +327,15 @@ public class Crivo {
 			String output) {
 	}
 
+	/**
+	 * @param ok whether the model passed the Crivo: every case passed and its mean score reached
+	 * the file's minScore
+	 * @param failures the cases that did not pass, with why
+	 */
 	public record ModelResult(String model, long loadMs, double score, int passed, int cases, long avgMs,
-			long avgTtftMs, double tokensPerSecond, int repairs) {
+			long avgTtftMs, double tokensPerSecond, int repairs, boolean ok, List<Map<String, Object>> failures) {
 
-		static ModelResult of(String model, long loadMs, List<CaseResult> cases) {
+		static ModelResult of(String model, long loadMs, List<CaseResult> cases, int minScore) {
 			int n = cases.size();
 			double score = cases.stream().mapToDouble(CaseResult::score).average().orElse(0);
 			long tokens = cases.stream().mapToLong(CaseResult::completionTokens).sum();
@@ -223,7 +345,13 @@ public class Crivo {
 					n == 0 ? 0 : Math.round(cases.stream().mapToLong(CaseResult::durationMs).average().orElse(0)),
 					n == 0 ? 0 : Math.round(cases.stream().mapToLong(CaseResult::ttftMs).average().orElse(0)),
 					modelMs == 0 ? 0 : Math.round(tokens * 10000.0 / modelMs) / 10.0,
-					cases.stream().mapToInt(CaseResult::repairs).sum());
+					cases.stream().mapToInt(CaseResult::repairs).sum(),
+						n > 0 && cases.stream().allMatch(CaseResult::passed) && score >= minScore,
+						cases.stream()
+							.filter(c -> !c.passed())
+							.map(c -> Map.<String, Object>of("case", c.id(), "score", c.score(), "notes", c.notes(),
+									"runId", c.runId() == null ? "" : c.runId()))
+							.toList());
 		}
 
 	}
