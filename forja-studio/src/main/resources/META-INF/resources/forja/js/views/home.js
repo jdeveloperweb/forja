@@ -1,9 +1,10 @@
-// The workbench explains what an agent is and how it differs from a flow; the agents and the
-// flows each have their own page.
+// The workbench is a panel: what ran, what is running, what waits on you and how each agent is
+// doing. The agents and the flows each have their own page.
 import { t as tr } from "../i18n.js";
 import { api } from "../api.js";
-import { h, icon, swatch, toast } from "../ui.js";
+import { h, icon, swatch, toast, fmtMs } from "../ui.js";
 import { refresh } from "../app.js";
+import { showRun } from "./pages.js";
 
 /** Five bars that show which parts an agent has: its anatomy at a glance. */
 function anatomy(a) {
@@ -88,105 +89,182 @@ function loopFigure() {
 }
 
 /** Who started a run that is going: the Playground, the Crivo, an app through the API… */
-const liveSource = (source) => tr(({ crivo: "running · Crivo", "openai-api": "running · OpenAI API", "anthropic-api": "running · Anthropic API", api: "running · API" })[source] || "running");
-const liveInput = (text) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return t.length > 60 ? t.slice(0, 60) + "…" : t; };
+const liveSource = (source) => tr(({ crivo: "Crivo", "openai-api": "OpenAI API", "anthropic-api": "Anthropic API", api: "API", studio: "Playground" })[source] || (String(source || "").startsWith("trigger:") ? "trigger" : source || "–"));
+const clip = (text, n = 60) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n) + "…" : t; };
+
+/** "3 min ago" or "in 2 h", short enough for a table cell. */
+function rel(ms) {
+	const d = ms - Date.now(), a = Math.abs(d) / 60000;
+	if (a < 1) return tr("just now");
+	const [n, u] = a < 60 ? [Math.round(a), "min"] : a < 1440 ? [Math.round(a / 60), "h"] : [Math.round(a / 1440), "d"];
+	return tr(d > 0 ? `in ${n} ${u}` : `${n} ${u} ago`);
+}
+
+/** A health verdict, said in one word; the full sentence goes in the tooltip. */
+function status(hl) {
+	if (!hl || !hl.runs) return h("span", { class: "st-dot idle" }, "no runs");
+	const v = hl.verdict;
+	const [cls, word] = v === "healthy" ? ["ok", "healthy"] : v === "few runs" ? ["idle", "few runs"]
+		: v.startsWith("fails often") ? ["bad", "failing"] : ["warn", v.startsWith("Forja steps in") ? "struggling" : "unstable"];
+	return h("span", { class: "st-dot " + cls, title: [tr(v), ...(hl.topErrors || []).map((e) => `${e.count}× ${e.error}`)].join("\n") }, word);
+}
+
+function panel(title, link, ...body) {
+	return h("section", { class: "card dpanel" },
+		h("header", {}, h("h2", {}, title), link ? h("a", { href: link[0] }, link[1], icon("arrow")) : null),
+		...body);
+}
 
 export async function homeView() {
 	const o = await refresh();
 	const agents = o.agents || [];
 	const flows = o.flows || [];
-	const [tools, stats, live] = await Promise.all([
-		api.get("/tools").catch(() => []),
-		api.get("/metrics?hours=24").catch(() => []),
-		api.get("/runs/live").catch(() => []),
-	]);
-	const hosted = (o.models || []).filter((m) => m.provider).length;
-	const local = (o.models || []).length - hosted;
-	const runs24 = stats.filter((s) => s.model !== "flow").reduce((n, s) => n + s.runs, 0);
-	const gauge = (n, label, href, cls) => h(href ? "a" : "div", { class: "gauge" + (cls ? " " + cls : ""), href }, h("b", {}, String(n)), h("span", {}, label));
-	const coders = agents.filter((a) => ["coder", "toolsmith", "agentsmith"].includes(a.name));
-
-	const parts = [
-		["model", "Brain", "the model: local on Ollama, or paid with your key"],
-		["memory", "Memory", "remembers the conversation and what it learned about you"],
-		["tools", "Hands", "tools: APIs, code, web search, anything you write"],
-		["knowledge", "Documents", "your PDFs and pages, searched when it needs them"],
-		["team", "Team", "other agents it can hand part of the work to"],
-	];
-	const talk = [
-		["play", "#/play", "Playground", "chat with it and watch every step live"],
-		["plug", "#/integrations", "Chat API", "any app made for OpenAI or Anthropic, with the agent as the model"],
-		["team", null, "Another agent", "put it on a team: the lead calls it like a tool"],
-		["flow", "#/flows", "A flow", "as one step of a pipeline you lined up"],
-		["tools", "#/integrations", "HTTP", "its tools can be called directly, without the chat"],
-		["save", null, "Its own project", "on its page, Take it: a project with a Dockerfile that runs anywhere"],
-	];
-
-	const el = h("div", { class: "page" },
-		h("section", { class: "furnace" },
-			h("div", {},
-				h("div", { class: "eyebrow" }, "Workbench"),
-				h("h1", {}, "Forge agents that ", h("em", {}, "do the work")),
-				h("p", {},
-					"A model that remembers, calls your tools and hands work to others. Snap the parts together, watch every step, run it on your own Ollama or on a paid model with your key, and take it anywhere as one YAML file."),
-				h("div", { class: "row" },
-					h("a", { class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent"),
-					h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
-					h("a", { class: "btn", href: "#/tool/new" }, icon("tools"), "New tool")),
-				live.length ? h("div", { class: "running" }, live.slice(0, 3).map((r) =>
-					h("a", { href: r.source === "crivo" ? `#/crivo/${encodeURIComponent(r.target)}` : `#/play/${r.kind === "flow" ? "flow" : "agent"}/${encodeURIComponent(r.target)}`, title: r.input || "" },
-						h("i"), r.target, h("span", { class: "run-ask" }, liveInput(r.input)), h("small", {}, liveSource(r.source))))) : null),
-			h("div", { class: "gauges" },
-				gauge(agents.length, tr("agents"), "#/agents"),
-				gauge(flows.length, tr("flows"), "#/flows"),
-				gauge(tools.length, tr("toolsets"), "#/tools"),
-				gauge(local + (hosted ? ` + ${hosted}` : ""), hosted ? tr("local + paid models") : tr("local models"), "#/models"),
-				gauge(runs24, tr("runs in 24 h"), "#/metrics"),
-				gauge(live.length, tr("running now"), "#/play", live.length ? "live" : ""))),
-		!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : null,
-
-		h("section", { class: "concept card" },
+	const el = h("div", { class: "page dash" });
+	const learn = h("details", { class: "dash-learn" },
+		h("summary", {}, "How an agent works"),
+		h("div", { class: "card concept" },
 			h("div", { class: "concept-text" },
-				h("div", { class: "eyebrow" }, "What is an AI agent?"),
-				h("h2", {}, "A model that can ", h("em", {}, "do things"), ", in a loop"),
-				h("p", {}, "A chat model only writes text. An agent gets a goal and works on it: it thinks about what it needs, uses a tool, reads what came back, and goes around again until it has the answer. The model decides each step; Forja runs it, keeps the memory and shows you all of it."),
 				h("div", { class: "ex-trace" },
 					h("div", {}, h("span", { class: "who" }, "you"), "How much is 250 dollars in reais?"),
 					h("div", { style: { "--k": "var(--c-model)" } }, h("span", { class: "who" }, "think"), "I need today's rate."),
 					h("div", { style: { "--k": "var(--c-tools)" } }, h("span", { class: "who" }, "act"), h("code", {}, "convertCurrency(250, \"USD\")")),
 					h("div", { style: { "--k": "var(--c-memory)" } }, h("span", { class: "who" }, "look"), h("code", {}, "{ amount: 1423.22, currency: \"BRL\" }")),
 					h("div", { class: "ans" }, h("span", { class: "who" }, "answer"), "250 dollars are about R$ 1,423.22 today."))),
-			loopFigure()),
+			loopFigure()));
+	const body = h("div");
+	el.append(body, learn);
 
-		h("div", { class: "parts" }, parts.map(([k, name, what]) =>
-			h("div", { class: "part", style: { "--k": `var(--c-${k})` } }, swatch(k), h("div", {}, h("b", {}, name), h("small", {}, what))))),
+	async function load() {
+		const [stats, live, runs, health, triggers, confirms, reco, pub, tools] = await Promise.all([
+			api.get("/metrics?hours=24").catch(() => []),
+			api.get("/runs/live").catch(() => []),
+			api.get("/runs?limit=12").catch(() => []),
+			api.get("/health/agents?days=7").catch(() => ({ agents: [] })),
+			api.get("/triggers").catch(() => []),
+			api.get("/confirmations").catch(() => []),
+			api.get("/crivo/recommendations").catch(() => ({})),
+			api.get("/agents-published").catch(() => ({})),
+			api.get("/tools").catch(() => []),
+		]);
+		const byAgent = Object.fromEntries((health.agents || []).map((a) => [a.agent, a]));
+		const model = stats.filter((s) => s.model !== "flow");
+		const runs24 = model.reduce((n, s) => n + s.runs, 0);
+		const failed24 = model.reduce((n, s) => n + s.failed, 0);
+		const spent = (health.agents || []).reduce((n, a) => n + (a.spentUsd || 0), 0);
+		const hosted = (o.models || []).filter((m) => m.provider).length;
+		const local = (o.models || []).length - hosted;
+		const names = new Set(agents.map((a) => a.name));
+		const problems = (health.agents || []).filter((a) => names.has(a.agent) && a.verdict !== "healthy" && a.verdict !== "few runs").length;
 
-		h("div", { class: "section-head" }, h("h2", {}, "Agent or flow?")),
-		h("div", { class: "versus" },
-			h("a", { class: "card vs", href: "#/agents" },
-				h("div", { class: "top" }, swatch("agent"), h("div", {}, h("div", { class: "kind" }, "Agent"), h("h3", {}, "It decides the path"))),
-				h("ul", {},
-					h("li", {}, "You give it a goal; it picks which tools to use, in what order, and when it is done."),
-					h("li", {}, "For work whose steps change with every request: support, research, writing code."),
-					h("li", {}, "Example: coder writes the code, runs it, fixes it, and only then answers.")),
-				h("span", { class: "more" }, agents.length === 1 ? "See the agent" : tr(`See the ${agents.length} agents`), icon("arrow"))),
-			h("a", { class: "card vs", href: "#/flows" },
-				h("div", { class: "top" }, swatch("flow"), h("div", {}, h("div", { class: "kind" }, "Flow"), h("h3", {}, "You decide the order"))),
-				h("ul", {},
-					h("li", {}, "Fixed steps: one agent after the other, several side by side, you approving in the middle."),
-					h("li", {}, "For a known process that has to come out the same every time: brief, draft, review."),
-					h("li", {}, "Each step is an agent; the flow only says who does what, and when.")),
-				h("span", { class: "more" }, flows.length === 1 ? "See the flow" : tr(`See the ${flows.length} flows`), icon("arrow")))),
+		const kpi = (value, label, href, cls) => h(href ? "a" : "div", { class: "dk" + (cls ? " " + cls : ""), href }, h("b", {}, String(value)), h("span", {}, label));
+		const top = h("div", { class: "dash-top" },
+			h("div", { class: "dash-title" },
+				h("h1", {}, "Workbench"),
+				h("span", { class: "sys " + (o.ollama.reachable ? "ok" : "bad"), title: o.ollama.url }, o.ollama.reachable ? tr(`Ollama · ${local} models`) : "Ollama offline"),
+				hosted ? h("span", { class: "sys ok" }, tr(`${hosted} paid`)) : null,
+				h("span", { class: "grow" }),
+				h("a", { class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent"),
+				h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
+				h("a", { class: "btn", href: "#/tool/new" }, icon("tools"), "New tool"),
+				h("a", { class: "btn", href: "#/triggers" }, icon("clock"), "New trigger")),
+			h("div", { class: "dash-kpis" },
+				kpi(runs24, tr("runs in 24 h"), "#/metrics"),
+				kpi(runs24 ? Math.round(100 * (runs24 - failed24) / runs24) + "%" : "–", tr("finished well"), "#/metrics", failed24 ? "warn" : ""),
+				kpi(live.length, tr("running now"), "#/play", live.length ? "live" : ""),
+				kpi(confirms.length, tr("waiting for you"), "#/play", confirms.length ? "wait" : ""),
+				kpi(problems, tr("agents with problems"), "#/metrics", problems ? "bad" : ""),
+				kpi("US$ " + spent.toLocaleString(document.documentElement.lang || undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), tr("spent this month"), "#/metrics")));
 
-		coders.length ? [
-			h("div", { class: "section-head" }, h("h2", {}, "Agents that build for you"), h("span", { class: "count" }, "code, tools and new agents, checked before they answer")),
-			h("div", { class: "rack" }, coders.map(agentCard))] : null,
+		const agentRows = [...agents].sort((a, b) => (byAgent[b.name]?.runs || 0) - (byAgent[a.name]?.runs || 0) || a.name.localeCompare(b.name));
+		const agentsPanel = panel("Agents", ["#/agents", tr(`all ${agents.length}`)],
+			agents.length ? h("table", { class: "tbl dtbl agents-t" },
+				h("thead", {}, h("tr", {}, ["Agent", "Model", "Runs 7 d", "Failed", "p50", "Status", ""].map((c) => h("th", {}, c)))),
+				h("tbody", {}, agentRows.map((a) => {
+					const hl = byAgent[a.name];
+					const r = reco[a.name];
+					return h("tr", { class: "click", onclick: () => (location.hash = `#/agent/${encodeURIComponent(a.name)}`) },
+						h("td", { title: a.description || "" }, h("b", {}, a.name),
+							pub[a.name] ? h("span", { class: "badge loaded", title: "This version answers the API, the apps and the triggers" }, tr(`v${pub[a.name]} live`)) : null),
+						h("td", { class: "mono small" }, a.models.chat,
+							r && r.model !== a.models.chat ? h("span", { class: "badge hint", title: tr(`Smallest model that passes ${r.passRate}% of the Crivo`) }, tr(`Crivo: ${r.model}`)) : null),
+						h("td", { class: "num" }, hl?.runs || 0),
+						h("td", { class: "num" + (hl?.failRate > 0.2 ? " bad" : "") }, hl?.runs ? Math.round(hl.failRate * 100) + "%" : "–"),
+						h("td", { class: "num" }, hl?.runs ? fmtMs(hl.p50Ms) : "–"),
+						h("td", {}, status(hl)),
+						h("td", { class: "act" },
+							h("button", { class: "btn sm", title: "Try it", onclick: go(`#/play/agent/${encodeURIComponent(a.name)}`, SHOWCASE[a.name]?.ask) }, icon("play")),
+							h("button", { class: "btn sm ghost", title: "Crivo", onclick: go(`#/crivo/${encodeURIComponent(a.name)}`) }, icon("approve"))));
+				}))) : h("div", { class: "empty" }, h("a", { href: "#/agent/new" }, "Create your first agent")));
 
-		h("div", { class: "section-head" }, h("h2", {}, "How to talk to an agent")),
-		h("div", { class: "talk" }, talk.map(([ic, href, name, what]) =>
-			h(href ? "a" : "div", { class: "way", href }, swatch(ic === "save" ? "data" : ic === "play" ? "agent" : ic === "plug" ? "mcp" : ic),
-				h("div", {}, h("b", {}, name), h("small", {}, what)), href ? icon("arrow") : h("span")))),
-	);
+		const flowsPanel = flows.length ? panel("Flows", ["#/flows", tr(`all ${flows.length}`)],
+			h("table", { class: "tbl dtbl" }, h("tbody", {}, flows.map((f) => h("tr", { class: "click", onclick: () => (location.hash = `#/flow/${encodeURIComponent(f.name)}`) },
+				h("td", { title: f.description || "" }, h("b", {}, f.name)),
+				h("td", { class: "small muted" }, f.steps.map((s) => s.type === "approve" ? tr("you") : s.type === "parallel" ? (s.agents || []).join(" + ") : s.agent).join(" → ")),
+				h("td", { class: "act" }, h("button", { class: "btn sm", title: "Run it", onclick: go(`#/play/flow/${encodeURIComponent(f.name)}`) }, icon("play")))))))) : null;
+
+		const runsPanel = panel("Recent runs", ["#/metrics", "Metrics"],
+			runs.length ? h("table", { class: "tbl dtbl runs-t" },
+				h("thead", {}, h("tr", {}, ["When", "Agent", "Asked", "From", "Took", ""].map((c) => h("th", {}, c)))),
+				h("tbody", {}, runs.map((r) => h("tr", { class: "click", onclick: () => showRun(r.id) },
+					h("td", { class: "small nowrap" }, rel(r.startedAt)),
+					h("td", {}, h("b", {}, r.agent)),
+					h("td", { class: "small clip", title: r.input || "" }, clip(r.input, 70)),
+					h("td", { class: "small muted" }, liveSource(r.source)),
+					h("td", { class: "num" }, fmtMs(r.durationMs)),
+					h("td", {}, h("span", { class: "st-dot " + (r.status === "completed" ? "ok" : "bad"), title: r.error || "" }, r.status === "completed" ? "ok" : "failed")))))) : h("div", { class: "empty" }, h("a", { href: "#/play" }, "No runs yet: open the Playground")));
+
+		const livePanel = panel("Running now", null,
+			live.length ? h("div", { class: "dlist" }, live.map((r) =>
+				h("a", { class: "live-row", href: r.source === "crivo" ? `#/crivo/${encodeURIComponent(r.target)}` : `#/play/${r.kind === "flow" ? "flow" : "agent"}/${encodeURIComponent(r.target)}`, title: r.input || "" },
+					h("i"), h("b", {}, r.target), h("span", { class: "clip" }, clip(r.input, 40)), h("small", {}, liveSource(r.source)), r.startedAt ? h("small", {}, rel(r.startedAt)) : null)))
+				: h("p", { class: "quiet" }, "Nothing running."));
+
+		const confirmPanel = confirms.length ? panel("Waiting for you", null, h("div", { class: "dlist" }, confirms.map((c) => {
+			const row = h("div", { class: "ask-row" },
+				h("div", {}, h("b", {}, c.tool), h("small", {}, tr(`${c.agent} · ${rel(c.createdAt)}`))),
+				h("code", { title: JSON.stringify(c.arguments) }, clip(JSON.stringify(c.arguments), 80)));
+			const answer = async (approved) => {
+				row.querySelectorAll("button").forEach((b) => (b.disabled = true));
+				try { await api.post(`/confirmations/${c.id}`, { approved }); toast(approved ? tr("Approved") : tr("Declined")); load(); }
+				catch (e) { toast(e.message, true); row.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+			};
+			row.append(h("div", { class: "row" },
+				h("button", { class: "btn sm primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
+				h("button", { class: "btn sm", onclick: () => answer(false) }, "Decline")));
+			return row;
+		}))) : null;
+
+		const next = triggers.filter((t) => t.enabled).sort((a, b) => (a.next || Infinity) - (b.next || Infinity)).slice(0, 5);
+		const trigPanel = panel("Triggers", ["#/triggers", tr(`all ${triggers.length}`)],
+			next.length ? h("div", { class: "dlist" }, next.map((t) => {
+				const last = t.runs?.[0];
+				return h("a", { class: "trig-row", href: "#/triggers" },
+					h("b", {}, t.name), h("span", { class: "small muted" }, t.agent || t.flow),
+					h("span", { class: "grow" }),
+					last ? h("span", { class: "st-dot " + (last.status === "completed" ? "ok" : "bad"), title: tr(`last: ${rel(last.startedAt)}`) }) : null,
+					h("small", {}, t.next ? rel(t.next) : "webhook"));
+			})) : h("p", { class: "quiet" }, h("a", { href: "#/triggers" }, "No triggers: run an agent on a schedule or from a webhook")));
+
+		const stockPanel = panel("Kit", null, h("div", { class: "stock" },
+			h("a", { href: "#/tools" }, h("b", {}, String(tools.length)), h("span", {}, "toolsets")),
+			h("a", { href: "#/models" }, h("b", {}, String(local + hosted)), h("span", {}, "models")),
+			h("a", { href: "#/flows" }, h("b", {}, String(flows.length)), h("span", {}, "flows")),
+			h("a", { href: "#/integrations" }, h("b", {}, "API"), h("span", {}, "connect"))));
+
+		body.replaceChildren(top,
+			!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : "",
+			h("div", { class: "dash-grid" },
+				h("div", { class: "dash-main" }, agentsPanel, runsPanel, flowsPanel || ""),
+				h("div", { class: "dash-side" }, confirmPanel || "", livePanel, trigPanel, stockPanel)));
+	}
+
+	await load();
+	// A panel stays current: it reads again every few seconds while it is on screen.
+	const timer = setInterval(() => {
+		if (!el.isConnected) { clearInterval(timer); return; }
+		if (document.hidden || el.querySelector("button:disabled")) return;
+		load().catch(() => {});
+	}, 8000);
 	return { el };
 }
 

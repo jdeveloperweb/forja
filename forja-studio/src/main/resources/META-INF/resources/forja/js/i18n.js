@@ -819,6 +819,14 @@ const PT = {
 	"x-ray of this answer": "raio-x desta resposta",
 	"Waiting for your approval…": "Esperando sua aprovação…",
 	"Hi! What can you do?": "Oi! O que você sabe fazer?",
+	"Runs 7 d": "Execuções 7 d", "p50": "p50", "From": "Origem", "Running now": "Rodando agora", "Nothing running.": "Nada rodando.",
+	"Kit": "Kit", "models": "modelos", "connect": "conectar", "Create your first agent": "Crie seu primeiro agente",
+	"No runs yet: open the Playground": "Nenhuma execução ainda: abra o Playground",
+	"No triggers: run an agent on a schedule or from a webhook": "Sem gatilhos: rode um agente por agenda ou por webhook",
+	"How an agent works": "Como um agente funciona", "Ollama offline": "Ollama fora do ar", "no runs": "sem execuções",
+	"failing": "falhando", "struggling": "com dificuldade", "unstable": "instável", "ok": "ok",
+	"agents with problems": "agentes com problema", "spent this month": "gasto no mês", "just now": "agora",
+	"Approved": "Aprovado", "Declined": "Recusado", "trigger": "gatilho", "API": "API",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -831,6 +839,12 @@ const PT_TEMPLATES = {
 
 /** Strings with values inside: [pattern, Portuguese with $1, $2…]. */
 const PT_PATTERNS = [
+	[/^Ollama · (\d+) models$/, "Ollama · $1 modelos"],
+	[/^(\d+) paid$/, "$1 pagos"],
+	[/^all (\d+)$/, "todos ($1)"],
+	[/^in (\d+) (min|h|d)$/, "em $1 $2"],
+	[/^(\d+) (min|h|d) ago$/, "há $1 $2"],
+	[/^last: (.+)$/, "última: $1"],
 	[/^last (.+) call failed: asked to fix it and run again$/, (m, t) => `a última chamada de ${t.replace(/ or /g, " ou ")} falhou: pediu para corrigir e rodar de novo`],
 	[/^Answered (\d+) times without calling (.+): the answer was not accepted\.$/, (m, n, t) => `Respondeu ${n} vezes sem chamar ${t.replace(/ or /g, " ou ")}: a resposta não foi aceita.`],
 	[/^The last (.+) call still failed after (\d+) tries: the answer was not accepted\.$/, (m, t, n) => `A última chamada de ${t.replace(/ or /g, " ou ")} ainda falhou depois de ${n} tentativas: a resposta não foi aceita.`],

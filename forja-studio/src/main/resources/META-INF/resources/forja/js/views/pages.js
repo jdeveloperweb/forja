@@ -22,7 +22,7 @@ function when(ms) {
 	return d.toLocaleDateString(undefined, { day: "2-digit", month: "short" }) + " " + d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
-async function showRun(id) {
+export async function showRun(id) {
 	const r = await api.get(`/runs/${id}`);
 	const top = r.run.agent;
 	modal(h("div", {},
