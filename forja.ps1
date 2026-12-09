@@ -2,11 +2,12 @@
 #   forja up              sobe tudo e mostra os endereços
 #   forja up --gpu        usa a placa NVIDIA no Ollama
 #   forja up --port 9090
-#   forja status          endereços e o que está rodando
+#   forja up --build      constrói a imagem aqui, do código (sem ele: baixa a publicada no ghcr.io)
+#   forja status         endereços e o que está rodando
 #   forja logs            acompanha os logs
 #   forja pull qwen2.5:14b
 #   forja password        troca a senha (ou cria uma)
-#   forja update          baixa a versão nova e sobe de novo
+#   forja update          baixa a versão nova (imagem e código) e sobe de novo; --build constrói aqui
 #   forja crivo coder     roda os testes (evals) do agente; sai com erro se não passar
 #   forja export          baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
 #   forja import forja.zip [--yes]   mostra o que muda; com --yes, importa
@@ -50,6 +51,30 @@ function Invoke-Compose {
 	if ((Get-EnvValue FORJA_GPU) -eq "1") { $files += @("-f", "docker-compose.gpu.yml") }
 	& docker compose @files @args
 }
+function Get-ForjaImage {
+	$img = if ($env:FORJA_IMAGE) { $env:FORJA_IMAGE } else { Get-EnvValue FORJA_IMAGE }
+	if ($img) { return $img } else { return "ghcr.io/jdeveloperweb/forja:latest" }
+}
+# Sobe a Forja: com a imagem publicada (baixa a mais nova) ou, com -Build ou se o download
+# falhar, construída aqui a partir do código.
+function Start-Services([bool]$Build) {
+	if (-not $Build) {
+		$img = Get-ForjaImage
+		Say "Baixando a imagem da Forja: $img"
+		Invoke-Compose pull forja
+		$pulled = ($LASTEXITCODE -eq 0)
+		if ($pulled) { docker image inspect $img *> $null; $pulled = ($LASTEXITCODE -eq 0) }
+		if ($pulled) {
+			Invoke-Compose up -d --remove-orphans
+			if ($LASTEXITCODE -ne 0) { Die "O docker compose falhou (veja acima)." }
+			return
+		}
+		Say "Não consegui baixar a imagem: vou construir aqui, a partir do código."
+	}
+	Say "Construindo e subindo (a primeira vez leva alguns minutos)…"
+	Invoke-Compose up -d --build --remove-orphans
+	if ($LASTEXITCODE -ne 0) { Die "O docker compose falhou (veja acima)." }
+}
 function Show-Urls {
 	$url = Get-EnvValue FORJA_PUBLIC_URL
 	$base = if ($url) { $url.TrimEnd("/") } else { "http://localhost:$(Get-EnvValue FORJA_PORT)" }
@@ -74,6 +99,7 @@ function Start-Forja($rest) {
 	for ($i = 0; $i -lt $rest.Count; $i++) {
 		switch ($rest[$i]) {
 			"--gpu" { $gpu = $true }
+			"--build" { $build = $true }
 			"--port" { $port = $rest[$i + 1]; $i++ }
 			default { Die "Opção desconhecida: $($rest[$i])" }
 		}
@@ -86,9 +112,7 @@ function Start-Forja($rest) {
 	if ((Get-EnvValue FORJA_BIND) -ne "127.0.0.1" -and -not (Get-EnvValue FORJA_PASSWORD)) { Set-EnvValue FORJA_PASSWORD (New-Secret 20) }
 	if ((Get-EnvValue SEARXNG_SECRET) -eq "change-me") { Set-EnvValue SEARXNG_SECRET (New-Secret 40) }
 
-	Say "Construindo e subindo (a primeira vez leva alguns minutos)…"
-	Invoke-Compose up -d --build --remove-orphans
-	if ($LASTEXITCODE -ne 0) { Die "O docker compose falhou (veja acima)." }
+	Start-Services ([bool]$build)
 	Say "Baixando os modelos: $(Get-EnvValue FORJA_MODELS) (só na primeira vez; ~5 GB)"
 	$last = ""
 	while ($true) {
@@ -138,8 +162,10 @@ switch ($cmd) {
 	}
 	"update" {
 		Assert-Docker
-		if (Get-Command git -ErrorAction SilentlyContinue) { Say "Baixando a versão nova…"; git pull --ff-only }
-		Invoke-Compose up -d --build --remove-orphans; Ok "Atualizado. Seus agentes continuam lá."; Show-Urls
+		$build = ($rest.Count -and $rest[0] -eq "--build")
+		if ($rest.Count -and -not $build) { Die "Opção desconhecida: $($rest[0])" }
+		if (Get-Command git -ErrorAction SilentlyContinue) { Say "Baixando a versão nova do código…"; git pull --ff-only }
+		Start-Services $build; Ok "Atualizado. Seus agentes continuam lá."; Show-Urls
 	}
 	"export" {
 		$url = Get-EnvValue FORJA_PUBLIC_URL
@@ -209,5 +235,5 @@ switch ($cmd) {
 		}
 		if ($code -eq 200) { Ok "$agent passou no Crivo." } elseif ($code -eq 422) { Die "$agent não passou no Crivo." } else { Die "O Crivo respondeu HTTP $code." }
 	}
-	default { Get-Content $PSCommandPath -TotalCount 13 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
+	default { Get-Content $PSCommandPath -TotalCount 14 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
 }

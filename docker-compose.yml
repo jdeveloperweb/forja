@@ -1,5 +1,6 @@
 # Forja with everything it needs: Ollama (the models), SearXNG (web search) and the Studio.
-# Start it with ./forja.sh up (Linux, macOS, a VPS) or forja.cmd up (Windows).
+# Start it with ./forja.sh up (Linux, macOS, a VPS) or forja.cmd up (Windows): it pulls the
+# published image (ghcr.io/jdeveloperweb/forja); add --build to build it from the code here.
 # Settings come from .env: see .env.example.
 name: forja
 
@@ -35,9 +36,11 @@ services:
     environment:
       SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me}
 
+  # The published image by default (FORJA_IMAGE in .env picks another tag, e.g. :0.2.0).
+  # ./forja.sh up --build (or docker compose up --build) builds it from this folder instead.
   forja:
+    image: ${FORJA_IMAGE:-ghcr.io/jdeveloperweb/forja:latest}
     build: .
-    image: forja:local
     restart: unless-stopped
     depends_on:
       ollama: { condition: service_healthy }

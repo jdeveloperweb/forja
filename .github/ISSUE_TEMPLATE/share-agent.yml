@@ -1,0 +1,53 @@
+name: Mostre o seu agente
+description: Compartilhe um agente, ferramenta ou fluxo que funcionou / Share your agent
+labels: [agente-da-comunidade]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Fez um agente que resolve algo de verdade? Mostre aqui. Os melhores entram em `examples/`
+        (com o seu crédito) e na galeria. English is fine too.
+        **Tire chaves, senhas e dados pessoais do YAML e do código antes de colar.**
+  - type: input
+    id: name
+    attributes:
+      label: Nome do agente
+      placeholder: cnpj-lookup
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: O que ele faz
+      description: Uma ou duas frases, e para quem serve.
+    validations:
+      required: true
+  - type: textarea
+    id: yaml
+    attributes:
+      label: YAML do agente
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: tools
+    attributes:
+      label: Ferramentas (TypeScript ou HTTP), se tiver
+      description: O arquivo .ts ou o .yaml da ferramenta. Ou um link para o repositório.
+      render: ts
+  - type: textarea
+    id: crivo
+    attributes:
+      label: Casos do Crivo, se tiver
+      description: O `crivo/<agente>.yaml`. Ajuda os outros a ver que funciona.
+      render: yaml
+  - type: input
+    id: models
+    attributes:
+      label: Modelos em que funcionou
+      placeholder: qwen2.5:7b (CPU, 8 GB), llama3.1:8b, gpt-4o-mini
+  - type: textarea
+    id: notes
+    attributes:
+      label: O que aprendeu
+      description: O que precisou ajustar para funcionar com modelo pequeno (instruções, mustUse, confirm, temperatura...).

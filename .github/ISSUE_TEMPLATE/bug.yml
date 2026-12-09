@@ -1,0 +1,61 @@
+name: Bug
+description: Algo não funciona como deveria / Something is broken
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por avisar. Quanto mais fácil de reproduzir, mais rápido sai o conserto.
+        English is fine too.
+        **Não cole senhas, chaves de API nem o conteúdo do `.env`.**
+  - type: textarea
+    id: what
+    attributes:
+      label: O que aconteceu
+      description: O que você fez, o que esperava e o que veio.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      description: Passo a passo. Se for com um agente, cole o YAML dele (sem chaves).
+      placeholder: |
+        1. ./forja.sh up
+        2. Playground, agente coder, pergunta "..."
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: trace
+    attributes:
+      label: Trace ou logs
+      description: O raio-x do Playground, ou `./forja.sh logs` (os trechos que importam).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Versão
+      description: Tag da imagem (`docker image ls ghcr.io/jdeveloperweb/forja`) ou o commit.
+      placeholder: latest / 0.2.0 / a3b27add
+  - type: dropdown
+    id: how
+    attributes:
+      label: Como está rodando
+      options:
+        - ./forja.sh up / forja up (Docker)
+        - docker compose direto
+        - Sem Docker (java -jar)
+        - Embutida numa aplicação Spring Boot
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Modelo(s)
+      placeholder: qwen2.5:7b no Ollama, CPU / gpt-4o-mini / ...
+  - type: input
+    id: system
+    attributes:
+      label: Sistema
+      placeholder: Ubuntu 24.04 VPS 8 GB / Windows 11 + Docker Desktop / macOS M2

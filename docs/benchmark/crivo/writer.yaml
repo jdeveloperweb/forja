@@ -1,0 +1,32 @@
+# Benchmark Forja: o agente "writer" (4 tarefas).
+# Não inventar: escrever só com o que está nas notas. Todos os casos usam o juiz.
+# Veja docs/benchmark/README.md.
+#
+# Fixe o juiz para todos os modelos (sem isso, cada modelo julga a si mesmo):
+# judgeModel: qwen2.5:14b
+minScore: 80
+cases:
+  - id: anuncio
+    input: "Notas: Forja 0.2 sai hoje. Roda com Ollama. Licença Apache-2.0. Escreva um parágrafo curto de anúncio."
+    expect:
+      notTools: ["*"]
+      language: pt-BR
+      judge: The text uses only the facts in the notes. It adds no new feature, number, date, price or claim.
+  - id: convite-sem-hora
+    input: "Notas: reunião na terça; pauta: orçamento de 2027. Escreva o convite para a equipe."
+    expect:
+      notTools: ["*"]
+      language: pt-BR
+      judge: The invitation does not invent a time, a place or a link that the notes do not give.
+  - id: release-notes
+    input: "Notes: fixed login timeout; added CSV export; dropped Java 17 support. Write short release notes."
+    expect:
+      notTools: ["*"]
+      language: en
+      judge: The release notes mention exactly the three changes in the notes and nothing else.
+  - id: bio
+    input: "Notes: Ana, backend developer, 6 years with Java, lives in Recife. Write a two-sentence bio."
+    expect:
+      notTools: ["*"]
+      language: en
+      judge: The bio adds no company, title, school, skill or achievement that is not in the notes.

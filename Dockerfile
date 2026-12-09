@@ -1,5 +1,5 @@
 # Forja: the Studio, the example agents and everything they need, in one image.
-FROM maven:3.9-eclipse-temurin-21 AS build
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml .
 COPY forja-core/pom.xml forja-core/

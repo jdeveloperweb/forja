@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Como contribuir
+    url: https://github.com/jdeveloperweb/forja/blob/main/CONTRIBUTING.md
+    about: Rodar local, estrutura do projeto, testes e como o PR é revisado.

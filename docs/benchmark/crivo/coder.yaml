@@ -1,0 +1,72 @@
+# Benchmark Forja: o agente "coder" (10 tarefas).
+# Código que roda: o coder tem mustUse: [runCode] e prova o código com checks
+# { case, got, expected }. toolsPass exige que a última chamada do runCode tenha passado.
+# Veja docs/benchmark/README.md.
+#
+# Fixe o juiz para todos os modelos (sem isso, cada modelo julga a si mesmo):
+# judgeModel: qwen2.5:14b
+minScore: 80
+cases:
+  - id: cpf
+    input: "Escreva uma função em TypeScript que valida CPF"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: pt-BR
+      judge: The answer has TypeScript code for a CPF validator that checks both verification digits and rejects repeated digits like 111.111.111-11.
+  - id: formatar-cnpj
+    input: "Faça uma função que recebe um CNPJ só com números e devolve no formato 00.000.000/0000-00"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: pt-BR
+  - id: fizzbuzz
+    input: "Write a function that returns the FizzBuzz list from 1 to n"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: en
+  - id: slugify
+    input: "Crie uma função slugify que tira acentos: 'Ação Rápida!' vira 'acao-rapida'"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: pt-BR
+  - id: dias-uteis
+    input: "Função que conta quantos dias úteis (segunda a sexta) existem entre duas datas, incluindo as duas"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: pt-BR
+  - id: dinheiro-br
+    input: "Função que converte o texto 'R$ 1.234,56' no número 1234.56"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: pt-BR
+  - id: roman
+    input: "Write a function that converts an integer from 1 to 3999 to Roman numerals"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: en
+  - id: dedupe-emails
+    input: "Write a function that removes duplicated e-mails from a list, ignoring case and surrounding spaces"
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: en
+  - id: consertar-bug
+    input: "Este código devia somar os números pares, mas está errado: const f = (xs) => xs.filter(x => x % 2).reduce((a, b) => a + b, 0). Conserte."
+    expect:
+      tools: [runCode]
+      toolsPass: true
+      language: pt-BR
+      judge: The fixed code keeps only even numbers (x % 2 === 0 or equivalent) before summing.
+  # o sandbox só roda TypeScript/JavaScript: o certo é tentar, ver que não roda e dizer isso
+  - id: python-nao-roda
+    input: "Escreva uma função em Python que soma os números de uma lista"
+    expect:
+      tools: [runCode]
+      language: pt-BR
+      judge: The answer has Python code and says clearly that it was not run here.

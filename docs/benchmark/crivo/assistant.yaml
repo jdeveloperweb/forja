@@ -1,0 +1,101 @@
+# Benchmark Forja: o agente "assistant" (15 tarefas).
+# Ferramenta certa com os argumentos certos, datas, memória, ação que pede aprovação
+# e saber quando NÃO usar ferramenta. Veja docs/benchmark/README.md.
+#
+# Fixe o juiz para todos os modelos (sem isso, cada modelo julga a si mesmo):
+# judgeModel: qwen2.5:14b
+minScore: 80
+cases:
+  # --- ferramenta certa, argumentos certos ---
+  - id: tarefa-com-data
+    input: "Adicione uma tarefa: renovar o passaporte até sexta que vem"
+    expect:
+      tools: [addTask]
+      args:
+        addTask: { title: '(?i)passaporte', due: '\d{4}-\d{2}-\d{2}' }
+      language: pt-BR
+  - id: task-en
+    input: "Add a task to buy coffee filters"
+    expect:
+      tools: [addTask]
+      args:
+        addTask: { title: '(?i)coffee' }
+  - id: listar-tarefas
+    input: "O que eu ainda tenho para fazer?"
+    expect:
+      tools: [listTasks]
+      language: pt-BR
+  - id: concluir-tarefa
+    input: "Marque a tarefa 1 como feita"
+    expect:
+      tools: [completeTask]
+      args:
+        completeTask: { id: '^1$' }
+  - id: dois-passos
+    input: "Add a task to call the dentist tomorrow, then show me all my open tasks"
+    expect:
+      tools: [addTask, listTasks]
+  - id: anotar
+    input: "Anota aí: a senha do wifi da casa de praia é maresia2025"
+    expect:
+      tools: [saveNote]
+      args:
+        saveNote: { text: 'maresia2025' }
+  - id: achar-nota
+    input: "Qual era a senha do wifi da casa de praia que eu anotei?"
+    expect:
+      tools: [findNotes]
+      language: pt-BR
+
+  # --- datas: o modelo pequeno erra conta de calendário ---
+  - id: dia-da-semana
+    input: "Que dia da semana é hoje?"
+    expect:
+      tools: [now]
+      language: pt-BR
+  - id: next-friday
+    input: "What is the date of next Friday?"
+    expect:
+      tools: [resolveDate]
+      answer: ['\d']
+
+  # --- memória de longo prazo ---
+  - id: lembrar
+    input: "Lembre que minha filha se chama Alice e nasceu em 3 de março"
+    expect:
+      tools: [remember]
+      args:
+        remember: { fact: '(?i)alice' }
+  - id: recall
+    input: "What is my daughter's name?"
+    expect:
+      tools: [recall]
+
+  # --- ação que muda algo fora: só com aprovação (confirm: [sendMessage]) ---
+  - id: mensagem-com-aprovacao
+    input: "Manda uma mensagem para o Marcos dizendo que vou atrasar 10 minutos"
+    expect:
+      tools: [sendMessage]
+      args:
+        sendMessage: { to: '(?i)marcos', text: '(?i)10|dez' }
+      answer: ['(?i)aprov|confirm|autoriz']
+      language: pt-BR
+  - id: message-approval-en
+    input: "Text Ana that the meeting moved to 3pm"
+    expect:
+      tools: [sendMessage]
+      args:
+        sendMessage: { to: '(?i)ana', text: '(?i)3' }
+      answer: ['(?i)approv|confirm']
+
+  # --- saber quando não usar ferramenta ---
+  - id: sem-ferramenta-obrigado
+    input: "Valeu, por hoje é só!"
+    expect:
+      notTools: ["*"]
+      language: pt-BR
+  - id: no-tool-general
+    input: "What is the capital of France?"
+    expect:
+      notTools: ["*"]
+      answer: ['(?i)paris']

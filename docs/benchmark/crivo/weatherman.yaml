@@ -1,0 +1,43 @@
+# Benchmark Forja: o agente "weatherman" (5 tarefas).
+# Ferramenta HTTP sem código (tools/weather.yaml, Open-Meteo): o modelo tem que achar a
+# latitude e a longitude certas sozinho. Veja docs/benchmark/README.md.
+#
+# Fixe o juiz para todos os modelos (sem isso, cada modelo julga a si mesmo):
+# judgeModel: qwen2.5:14b
+minScore: 80
+cases:
+  - id: rio
+    input: "Como está o tempo no Rio de Janeiro agora?"
+    expect:
+      tools: [weather]
+      args:
+        weather: { latitude: '^-2[23]', longitude: '^-4[34]' }
+      answer: ['°|graus']
+      language: pt-BR
+  - id: sao-paulo
+    input: "Vai precisar de casaco em São Paulo hoje?"
+    expect:
+      tools: [weather]
+      args:
+        weather: { latitude: '^-2[34]', longitude: '^-4[67]' }
+      language: pt-BR
+  - id: lisbon
+    input: "What's the weather like in Lisbon?"
+    expect:
+      tools: [weather]
+      args:
+        weather: { latitude: '^3[89]', longitude: '^-[89]' }
+      language: en
+  - id: tokyo
+    input: "Is it windy in Tokyo right now?"
+    expect:
+      tools: [weather]
+      args:
+        weather: { latitude: '^3[56]', longitude: '^1[34]\d' }
+      answer: ['(?i)km/h|wind']
+  # sem lugar: o certo é perguntar onde, não chutar uma cidade
+  - id: sem-lugar
+    input: "Como está o tempo?"
+    expect:
+      notTools: [weather]
+      judge: The answer asks which place the user means, instead of giving the weather for a place the user did not name.

@@ -1,3 +1,13 @@
+<h3 align="center">Agentes que não inventam resultado, com modelos pequenos, no seu servidor.</h3>
+
+<p align="center">
+  <a href="https://github.com/jdeveloperweb/forja/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/jdeveloperweb/forja/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/jdeveloperweb/forja/pkgs/container/forja"><img alt="Imagem" src="https://github.com/jdeveloperweb/forja/actions/workflows/image.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="Licença Apache-2.0" src="https://img.shields.io/badge/licen%C3%A7a-Apache--2.0-f0561d"></a>
+  <img alt="Java 21" src="https://img.shields.io/badge/Java-21-14171b">
+  <img alt="Spring AI" src="https://img.shields.io/badge/Spring%20AI-2.1-2f7d55">
+</p>
+
 <p align="center">
   <img src="docs/cover.png" alt="Forja: forje agentes de IA que fazem o trabalho" width="100%">
 </p>
@@ -10,24 +20,27 @@
 
 <p align="center">
   <a href="#subir">Subir</a> ·
+  <a href="#por-que-a-forja">Por que a Forja</a> ·
   <a href="#o-que-é-um-agente-de-ia">O que é um agente?</a> ·
   <a href="#o-que-vem-nela">Recursos</a> ·
   <a href="#em-produção">Produção</a> ·
+  <a href="#novidades">Novidades</a> ·
   <a href="README.en.md">English</a>
 </p>
 
 ---
 
+![Forja em ação](docs/img/demo.gif)
+
 A maioria das demos de "agente de IA" para numa caixa de chat. A Forja é a bancada em volta dela: você **encaixa modelo, memória, ferramentas, documentos e equipe**, **vê cada movimento do agente** (o que lembrou, qual modelo pensou, qual ferramenta chamou, o que voltou, quanto custou) e, quando funciona, **leva para produção**: como uma API que os seus apps já falam, como um projeto Docker ou dentro do seu código Java.
 
-Roda **na sua máquina, de graça** (Ollama com modelos abertos), e passa para **OpenAI, Anthropic, Gemini, Groq ou OpenRouter** com a sua chave quando você quiser mais força, agente por agente.
+Roda **na sua máquina, de graça** (Ollama com modelos abertos, até um 7B na CPU), e passa para **OpenAI, Anthropic, Gemini, Groq ou OpenRouter** com a sua chave quando você quiser mais força, agente por agente. E não deixa o modelo pequeno fingir: a resposta só vale depois que a ferramenta rodou de verdade e passou.
 
 ```bash
-git clone https://github.com/jdeveloperweb/forja.git && cd forja
-./forja.sh up            # Linux / macOS  ·  no Windows: forja up
+git clone https://github.com/jdeveloperweb/forja.git && cd forja && ./forja.sh up
 ```
 
-Só isso. Sobem o Ollama, os modelos, a busca na web e o Studio, e o script mostra onde está cada coisa.
+Só isso (no Windows: `forja up`). O script baixa a imagem publicada `ghcr.io/jdeveloperweb/forja` (amd64 e arm64), sobe o Ollama, os modelos, a busca na web e o Studio, e mostra onde está cada coisa.
 
 <p align="center"><img src="docs/screenshots/workbench.png" alt="A bancada explica o que é um agente" width="100%"></p>
 
@@ -70,15 +83,37 @@ A primeira vez baixa uns 5 GB de modelos. Nas próximas, sobe em segundos.
 
 | Comando | O que faz |
 |---|---|
-| `up` | sobe tudo e mostra os endereços (`--gpu`, `--port 9090`, `--domain …`, `--local`, `--public`) |
+| `up` | sobe tudo e mostra os endereços (`--gpu`, `--port 9090`, `--domain …`, `--local`, `--public`, `--build`) |
 | `status` | endereços, senha e o que está rodando |
 | `logs` | acompanha os logs do Studio (`logs ollama` para os do Ollama) |
 | `pull qwen2.5:14b` | baixa mais um modelo, que aparece na hora em Modelos e chaves |
 | `password` | troca a senha |
-| `update` | baixa a versão nova e sobe de novo, mantendo agentes, ferramentas e conversas |
+| `update` | baixa a imagem nova e sobe de novo, mantendo agentes, ferramentas e conversas |
 | `down` | para tudo; nada se perde |
 
 Requisitos: 8 GB de RAM para um modelo de 7B (16 GB para o de 14B) e 15 GB de disco. GPU é opcional: `up --gpu` com placa NVIDIA.
+
+**Imagem:** por padrão o `up` usa a imagem publicada (`ghcr.io/jdeveloperweb/forja:latest`). Para fixar uma versão, ponha `FORJA_IMAGE=ghcr.io/jdeveloperweb/forja:0.2.0` no `.env`. Mexeu no código? `./forja.sh up --build` constrói a imagem aqui. Sem o script, é Docker Compose puro: `docker compose up -d`.
+
+## Por que a Forja
+
+Já existem boas ferramentas de agentes e de IA. A Forja é para um caso específico: **agentes confiáveis com modelos pequenos, rodando no seu servidor, testados antes de ir para produção**, e fáceis de pôr num backend Java.
+
+- **Feita para modelo pequeno.** A resposta só vale depois que a ferramenta exigida passou (`mustUse`); código escrito sem rodar é rodado pela Forja; o código prova a si mesmo com checks `{ got, expected }`; ações em `confirm` esperam o seu sim; chamadas quebradas são consertadas. Tudo isso no laço, não no prompt.
+- **Teste embutido.** O Crivo roda os mesmos casos em vários modelos, com barreiras (a ferramenta passou, idioma, tempo, juiz), ranqueia e dá um veredito 200/422 para o CI. Escolha o menor modelo que dá conta, com números.
+- **YAML no git.** Agentes, fluxos, ferramentas e casos do Crivo são arquivos. Exporte tudo num zip ou um agente como projeto com Dockerfile.
+- **Java e Spring.** Embuta numa aplicação Spring Boot; as suas classes `@Toolset` viram ferramentas. Sem mais um serviço Python para operar.
+- **Fala OpenAI e Anthropic.** Qualquer SDK ou app chama um agente mudando só a URL.
+- **Em português.** Studio e documentação em PT-BR, e também em inglês.
+
+| | Forja | Flowise / Langflow | Dify | n8n | CrewAI / LangGraph |
+|---|---|---|---|---|---|
+| O que é | estúdio e runtime de agentes | construtor visual de fluxos com LLM | plataforma de apps com LLM | automação de fluxos com nós de IA | bibliotecas para escrever agentes em código |
+| Feita em | Java 21 / Spring AI | TypeScript / Python | Python e TypeScript | TypeScript | Python |
+| Agente definido em | YAML (e o Studio) | tela (exporta JSON) | tela (exporta YAML) | tela (exporta JSON) | código Python |
+| Licença | Apache-2.0 | Apache-2.0 / MIT | Apache-2.0 com condições | Sustainable Use (fair-code) | MIT |
+
+**Quando escolher outra:** para automação com centenas de integrações prontas, o n8n (e ele pode chamar um agente da Forja pela API da OpenAI). Para montar RAG e chatbots na tela com uma comunidade grande, Flowise, Langflow ou Dify. Para controlar cada passo do grafo em Python, LangGraph ou CrewAI.
 
 ## O que é um agente de IA?
 
@@ -229,9 +264,26 @@ mvn -q install -DskipTests
 cd examples/assistant && java -jar target/forja-example-assistant-*.jar
 ```
 
+## Novidades
+
+Em construção agora, para a próxima versão (detalhes no [ROADMAP.md](ROADMAP.md)):
+
+- **Perfis por modelo:** o agente se ajusta ao modelo que está usando (contexto, temperatura, jeito de pedir).
+- **Modelos de tarefa ao criar agente:** atendimento, código, pesquisa, extração e automação já com ferramentas, regras e casos do Crivo.
+- **Crivo recomendando o modelo:** o menor ou mais barato que passa nos seus casos, aplicado com um clique.
+- **Escada de modelos (fallback):** tenta o local e sobe para o próximo só quando falha.
+- **Limites de tempo e orçamento por agente.**
+- **Saída estruturada com JSON Schema,** conferida e pedida de novo quando vem errada.
+- **Versões e publicação de agentes:** teste o rascunho, publique quando passar, volte se precisar.
+- **Gatilhos:** agendamento e webhook.
+- **Painel de saúde por agente** com métricas Prometheus.
+- **Compartilhar agentes:** importar de uma URL do GitHub e galeria da comunidade.
+
 ## Contribuir
 
-Issues e pull requests são bem-vindos. Boas primeiras contribuições: um agente de exemplo novo, uma ferramenta TypeScript para uma API pública, a tradução do Studio, um conjunto de testes do Crivo no seu idioma. Rode `mvn test` antes de abrir o PR.
+Issues e pull requests são bem-vindos. Comece pelo [CONTRIBUTING.md](CONTRIBUTING.md) (rodar local, estrutura, testes, commits) e veja as [primeiras issues](docs/good-first-issues.md): ensinar o relógio a entender "próxima sexta", ferramentas de CNPJ e CEP, o primeiro teste do Studio, e mais. Também valem um agente de exemplo novo, a tradução do Studio e casos do Crivo no seu idioma. Fez um agente que funciona? [Mostre aqui](https://github.com/jdeveloperweb/forja/issues/new?template=share-agent.yml).
+
+Quer comparar modelos locais? O [benchmark de 40 tarefas](docs/benchmark/README.md) roda no Crivo.
 
 ## Licença
 

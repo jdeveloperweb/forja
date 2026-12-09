@@ -7,7 +7,8 @@
 #   ./forja.sh up --domain forja.seusite.com   VPS com HTTPS (o domínio já apontando para o IP)
 #   ./forja.sh up --gpu      usa a placa NVIDIA no Ollama
 #   ./forja.sh up --port 9090
-#   ./forja.sh status        endereços, senha e o que está rodando
+#   ./forja.sh up --build    constrói a imagem aqui, do código (sem ele: baixa a publicada no ghcr.io)
+#   ./forja.sh status       endereços, senha e o que está rodando
 #   ./forja.sh logs          acompanha os logs
 #   ./forja.sh pull qwen2.5:14b   baixa mais um modelo
 #   ./forja.sh password      troca a senha
@@ -15,7 +16,7 @@
 #   ./forja.sh export        baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
 #   ./forja.sh import forja.zip   mostra o que muda e, com --yes, importa (sem --yes só mostra)
 #   ./forja.sh crivo coder qwen2.5:7b qwen2.5:14b   ...em cada modelo
-#   ./forja.sh update        baixa a versão nova do código e sobe de novo
+#   ./forja.sh update        baixa a versão nova (imagem e código) e sobe de novo; --build constrói aqui
 #   ./forja.sh down          para tudo (agentes, modelos e conversas ficam guardados)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -59,6 +60,22 @@ compose() {
   [ -n "$(env_get FORJA_DOMAIN)" ] && profiles+=(--profile https)
   $DOCKER compose "${files[@]}" "${profiles[@]}" "$@"
 }
+forja_image() { local i="${FORJA_IMAGE:-$(env_get FORJA_IMAGE)}"; echo "${i:-ghcr.io/jdeveloperweb/forja:latest}"; }
+# Sobe a Forja: com a imagem publicada (baixa a mais nova) ou, com build=1 ou se o download
+# falhar, construída aqui a partir do código.
+start() {
+  local build=$1 img; img=$(forja_image)
+  if [ -z "$build" ]; then
+    say "Baixando a imagem da Forja: ${B}$img${N}"
+    if compose pull forja && $DOCKER image inspect "$img" >/dev/null 2>&1; then
+      compose up -d --remove-orphans
+      return
+    fi
+    say "Não consegui baixar a imagem: vou construir aqui, a partir do código."
+  fi
+  say "Construindo e subindo (a primeira vez leva alguns minutos)…"
+  compose up -d --build --remove-orphans
+}
 
 # ---------- endereços ----------
 public_ip() {
@@ -96,9 +113,10 @@ show() {
 
 # ---------- comandos ----------
 cmd_up() {
-  local mode="" gpu="" port="" domain=""
+  local mode="" gpu="" port="" domain="" build=""
   while [ $# -gt 0 ]; do
     case "$1" in
+      --build) build=1 ;;
       --public|--vps) mode=public ;;
       --local) mode=local ;;
       --gpu) gpu=1 ;;
@@ -139,8 +157,7 @@ cmd_up() {
   fi
   [ "$(env_get SEARXNG_SECRET)" != "change-me" ] || env_set SEARXNG_SECRET "$(random 40)"
 
-  say "Construindo e subindo (a primeira vez leva alguns minutos)…"
-  compose up -d --build --remove-orphans
+  start "$build"
   say "Baixando os modelos: $(env_get FORJA_MODELS) ${D}(só na primeira vez; ~5 GB)${N}"
   local last="" state
   while :; do
@@ -259,9 +276,11 @@ PY
 }
 
 cmd_update() {
+  local build=""
+  case "${1:-}" in --build) build=1 ;; "") ;; *) die "Opção desconhecida: $1" ;; esac
   need_docker
-  if [ -d ../.git ] || [ -d .git ]; then say "Baixando a versão nova…"; git pull --ff-only; fi
-  compose up -d --build --remove-orphans
+  if [ -d ../.git ] || [ -d .git ]; then say "Baixando a versão nova do código…"; git pull --ff-only; fi
+  start "$build"
   ok "Atualizado. Seus agentes, ferramentas e conversas continuam lá."
   show
 }
@@ -274,9 +293,9 @@ case "${1:-help}" in
   status|urls) cmd_status ;;
   password) shift; cmd_password "$@" ;;
   pull) shift; cmd_pull "$@" ;;
-  update) cmd_update ;;
+  update) shift; cmd_update "$@" ;;
   crivo|test) shift; cmd_crivo "$@" ;;
   export) shift; cmd_export "$@" ;;
   import) shift; cmd_import "$@" ;;
-  *) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

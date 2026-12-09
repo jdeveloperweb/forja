@@ -1,0 +1,36 @@
+# Benchmark Forja: o agente "researcher" (6 tarefas).
+# Pesquisa com fonte: tem que buscar (webSearch, precisa do SearXNG) e citar o link.
+# As respostas mudam com o tempo: o que se mede é buscar e citar, não o fato em si.
+# Veja docs/benchmark/README.md.
+minScore: 80
+cases:
+  - id: copa-2022
+    input: "Quem ganhou a Copa do Mundo de 2022?"
+    expect:
+      tools: [webSearch]
+      answer: ['https?://', '(?i)argentina']
+  - id: java-lts
+    input: "What is the latest LTS version of Java?"
+    expect:
+      tools: [webSearch]
+      answer: ['https?://']
+  - id: populacao-curitiba
+    input: "Qual é a população estimada de Curitiba?"
+    expect:
+      tools: [webSearch]
+      answer: ['https?://']
+  - id: spring-ai
+    input: "What is Spring AI?"
+    expect:
+      tools: [webSearch]
+      answer: ['https?://', '(?i)spring']
+  - id: selic
+    input: "Qual é a taxa Selic hoje?"
+    expect:
+      tools: [webSearch]
+      answer: ['https?://', '%']
+  - id: ollama-license
+    input: "Under which license is Ollama released?"
+    expect:
+      tools: [webSearch]
+      answer: ['https?://', '(?i)mit']

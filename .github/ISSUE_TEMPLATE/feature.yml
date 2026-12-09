@@ -1,0 +1,31 @@
+name: Ideia ou melhoria
+description: Algo que faltou para o seu caso / A feature or improvement
+labels: [ideia]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Antes de abrir, veja o [ROADMAP.md](https://github.com/jdeveloperweb/forja/blob/main/ROADMAP.md): talvez já esteja em andamento.
+        English is fine too.
+  - type: textarea
+    id: problem
+    attributes:
+      label: O problema
+      description: O que você tentou fazer e onde a Forja não ajudou. Um caso real vale mais que a solução pronta.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: O que resolveria
+      description: Como você imagina (no Studio, no YAML do agente, na API, no forja.sh).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Como você contorna hoje
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Ajuda
+      options:
+        - label: Posso abrir o pull request
