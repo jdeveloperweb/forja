@@ -49,9 +49,10 @@ export async function metricsView() {
 
 	async function load() {
 		body.innerHTML = "";
-		const [stats, runs] = await Promise.all([
+		const [stats, runs, health] = await Promise.all([
 			api.get(`/metrics?hours=${hours}${agent ? "&agent=" + enc(agent) : ""}`),
 			api.get(`/runs?limit=100${agent ? "&agent=" + enc(agent) : ""}`),
+			api.get(`/health/agents?days=${Math.max(1, Math.round(hours / 24))}`).catch(() => ({ agents: [] })),
 		]);
 		const total = stats.reduce((s, m) => s + m.runs, 0);
 		const failed = stats.reduce((s, m) => s + m.failed, 0);
@@ -73,6 +74,23 @@ export async function metricsView() {
 				h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, h("span", { class: "num" }, m.tokensPerSecond.toFixed(1)), h("div", { class: "bar", style: { width: "70px" } }, h("i", { style: { width: (100 * m.tokensPerSecond / maxTps) + "%" } })))),
 				h("td", { class: "num" }, m.toolCallsPerRun.toFixed(1)), h("td", { class: "num" }, Math.round(m.toolErrorRate * 100) + "%"),
 				h("td", { class: "num" }, m.repairsPerRun.toFixed(2))))))));
+		const hs = (health.agents || []).filter((a) => !agent || a.agent === agent);
+		if (hs.length) {
+			body.append(h("div", { class: "row", style: { margin: "24px 0 8px", alignItems: "baseline" } },
+				h("h4", { class: "eyebrow grow" }, "Health of each agent"),
+				h("a", { class: "small", href: "api/metrics/prometheus", target: "_blank", title: "Scrape it with Prometheus or an OpenTelemetry collector" }, "Prometheus ↗")),
+			h("div", { class: "card" }, h("table", { class: "tbl" },
+				h("thead", {}, h("tr", {}, ["Agent", "Runs", "Failed", "p50", "p95", "Repairs / run", "Tool errors", "Spent this month", "Comes from", "Verdict"].map((c) => h("th", {}, c)))),
+				h("tbody", {}, hs.map((a) => h("tr", {},
+					h("td", {}, h("a", { href: `#/agent/${enc(a.agent)}` }, h("b", {}, a.agent))),
+					h("td", { class: "num" }, a.runs),
+					h("td", { class: "num" }, Math.round(a.failRate * 100) + "%"),
+					h("td", { class: "num" }, fmtMs(a.p50Ms)), h("td", { class: "num" }, fmtMs(a.p95Ms)),
+					h("td", { class: "num" }, a.repairsPerRun.toFixed(2)), h("td", { class: "num" }, Math.round(a.toolErrorRate * 100) + "%"),
+					h("td", { class: "num" }, a.spentUsd ? "US$ " + a.spentUsd.toFixed(2) : "–"),
+					h("td", { class: "small" }, Object.entries(a.bySource || {}).map(([k, v]) => `${k} ${v}`).join(" · ")),
+					h("td", { class: "small" }, h("span", { class: a.verdict === "healthy" || a.verdict === "few runs" ? "badge" + (a.verdict === "healthy" ? " ok" : "") : "verdict-warn", title: (a.topErrors || []).map((e) => `${e.count}× ${e.error}`).join("\n") }, tr(a.verdict)))))))));
+		}
 		body.append(h("h4", { class: "eyebrow", style: { margin: "24px 0 8px" } }, "Recent runs"),
 			h("div", { class: "card" }, h("table", { class: "tbl" },
 				h("thead", {}, h("tr", {}, ["When", "Agent", "Model", "Asked", "Took", "First word", "Tools", "Status"].map((c) => h("th", {}, c)))),
@@ -378,16 +396,23 @@ function bundleCard() {
 		return data;
 	}
 
-	async function preview(blob) {
+	async function preview(blob) { return previewWith((apply) => send(blob, apply)); }
+
+	async function fromUrl(url) {
+		if (!url) return;
+		return previewWith((apply) => api.post(`/bundle/from-url?apply=${apply}`, { url }));
+	}
+
+	async function previewWith(sender) {
 		report.replaceChildren(h("div", { class: "muted small" }, "Reading the zip…"));
 		try {
-			const r = await send(blob, false);
+			const r = await sender(false);
 			const todo = r.items.filter((i) => i.status !== "same" && !i.error);
 			const bad = r.items.filter((i) => i.error);
 			const go = h("button", { class: "btn primary", disabled: !r.valid || !todo.length ? "disabled" : null, onclick: async () => {
 				go.disabled = true;
 				try {
-					await send(blob, true);
+					await sender(true);
 					toast(tr(`Imported ${todo.length}`));
 					report.replaceChildren(h("p", { class: "lesson" }, tr(`Done: ${todo.length} imported. Agents, flows and tools are ready to use; keys were not part of the zip.`)));
 					refresh();
@@ -406,7 +431,25 @@ function bundleCard() {
 		catch (e) { report.replaceChildren(h("p", { class: "small bad-text" }, e.message)); }
 	}
 
-	return h("div", { class: "card pad bundle-card" },
+	const urlIn = h("input", { class: "input mono", style: { flex: 1 }, placeholder: "https://github.com/someone/agents/tree/main/support", onkeydown: (e) => { if (e.key === "Enter") fromUrl(urlIn.value.trim()); } });
+	const gallery = h("div", { class: "gallery" }, h("small", { class: "muted" }, "Loading the gallery…"));
+	api.get("/gallery").then((g) => {
+		const items = g.items || [];
+		gallery.replaceChildren(...(items.length ? items.map((it) => h("div", { class: "card pad gal-item" },
+			h("div", { class: "row" }, swatch("agent"), h("b", { class: "grow" }, it.title || it.name)),
+			h("p", { class: "small" }, it.description || ""),
+			h("div", { class: "chips" }, (it.tags || []).map((t) => h("span", { class: "chip" }, t))),
+			h("button", { class: "btn sm", onclick: () => { urlIn.value = it.url; fromUrl(it.url); report.scrollIntoView({ behavior: "smooth" }); } }, icon("plus"), "See what it brings")))
+			: [h("small", { class: "muted" }, "The gallery is empty or out of reach.")]));
+	}).catch(() => gallery.replaceChildren(h("small", { class: "muted" }, "The gallery is out of reach.")));
+	return h("div", {}, h("div", { class: "card pad bundle-card" },
+		h("h4", { class: "eyebrow" }, "Gallery: ready-made agents"),
+		h("p", { class: "small" }, "Agents shared by the community, with their tools and Crivo cases. You see what each one brings before anything is written."),
+		gallery,
+		h("h4", { class: "eyebrow", style: { marginTop: "16px" } }, "Import from a link"),
+		h("div", { class: "row" }, urlIn, h("button", { class: "btn", onclick: () => fromUrl(urlIn.value.trim()) }, icon("globe"), "Read")),
+		h("p", { class: "small muted" }, "A GitHub repository or folder, a zip, or a single agent YAML or TypeScript tool. From a terminal: ./forja.sh add <link>.")),
+	h("div", { class: "card pad bundle-card" },
 		h("h4", { class: "eyebrow" }, "Take everything somewhere else"),
 		h("p", { class: "small" }, "One zip with every agent, flow, tool (HTTP and TypeScript) and Crivo case. Use it to go from your computer to a server, or to keep a copy. Keys, conversations, memories and history stay here."),
 		h("div", { class: "row" },
@@ -414,5 +457,5 @@ function bundleCard() {
 			h("button", { class: "btn", onclick: () => { file.value = ""; file.click(); } }, icon("plus"), "Import a zip…"),
 			file),
 		h("p", { class: "small muted" }, "From a terminal: ./forja.sh export (and ./forja.sh import forja.zip on the server)."),
-		report);
+		report));
 }

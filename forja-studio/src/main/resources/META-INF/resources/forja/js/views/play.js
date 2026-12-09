@@ -260,6 +260,7 @@ export async function playView(kind, name) {
 			case "tool.completed": settle("t:" + d.name, "done", null, short(d.result), d.ms); break;
 			case "tool.failed": settle("t:" + d.name, "failed", null, d.error); break;
 			case "repair": card(null, "approve", tr("Repaired"), tr(d.detail || ""), "warn"); break;
+			case "model.escalated": card(null, "model", tr("Next model"), tr(`${d.from} → ${d.to}`), "warn"); break;
 			case "confirm.required": card(null, "approve", tr("Waiting for you"), d.tool, "warn"); break;
 			case "approve.required": card(null, "approve", tr("Waiting for you"), d.step, "warn"); break;
 			case "step.started": card("s:" + d.step, "agent", tr(`Step ${d.step}`), d.agent, "hot"); break;

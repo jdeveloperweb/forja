@@ -35,8 +35,10 @@ export const SHOWCASE = {
 	weatherman: { tag: "calls an API", ask: "Will it rain in Rio de Janeiro tomorrow?" },
 };
 
-function agentCard(a) {
+function agentCard(a, extra = {}) {
 	const show = SHOWCASE[a.name];
+	const reco = extra.reco?.[a.name];
+	const pub = extra.pub?.[a.name];
 	return h("a", { class: "card unit", href: `#/agent/${encodeURIComponent(a.name)}` },
 		h("div", { class: "top" }, swatch("agent"), h("div", { style: { minWidth: 0 } }, h("div", { class: "kind" }, a.models.chat), h("h3", {}, a.name)),
 			show ? h("span", { class: "tagline" }, show.tag) : null),
@@ -44,6 +46,8 @@ function agentCard(a) {
 		anatomy(a),
 		h("div", { class: "foot" },
 			h("span", { class: "btn ghost" }, "Edit"),
+			pub ? h("span", { class: "badge loaded", title: "This version answers the API, the apps and the triggers" }, tr(`v${pub} live`)) : null,
+			reco ? h("span", { class: "badge" + (reco.model === a.models.chat ? "" : " hint"), title: tr(`Smallest model that passes ${reco.passRate}% of the Crivo`) }, tr(`Crivo: ${reco.model}`)) : null,
 			h("span", { class: "grow" }),
 			h("button", { class: "btn", onclick: go(`#/play/agent/${encodeURIComponent(a.name)}`, show?.ask) }, icon("play"), "Try it")));
 }
@@ -214,11 +218,12 @@ function dropBar(agents) {
 export async function agentsView() {
 	const o = await refresh();
 	const agents = o.agents || [];
+	const [reco, pub] = await Promise.all([api.get("/crivo/recommendations").catch(() => ({})), api.get("/agents-published").catch(() => ({}))]);
 	return { el: h("div", { class: "page" },
 		pageHead("Agents", "Agents", "Each agent is a model with a job: its instructions, its memory, the tools it may use and the team it can call. It decides the steps by itself. Try it in the Playground, then plug it in anywhere.",
 			h("a", { class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent")),
 		h("div", { class: "rack" },
-			agents.map(agentCard),
+			agents.map((a) => agentCard(a, { reco, pub })),
 			h("a", { class: "card unit new", href: "#/agent/new" }, h("span", { class: "plus" }, icon("plus")), h("h3", {}, "New agent"), h("p", {}, "Start from a template, then snap on a brain, memory, tools and a team."))),
 		dropBar(agents)) };
 }

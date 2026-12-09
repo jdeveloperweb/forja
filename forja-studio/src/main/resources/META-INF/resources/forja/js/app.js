@@ -11,11 +11,16 @@ import { toolsView, toolView, modelsView } from "./views/kit.js";
 import { integrateView } from "./views/integrate.js";
 import { openPalette } from "./palette.js";
 import { scriptView } from "./views/script.js";
+import { triggersView } from "./views/triggers.js";
 
 export const store = { overview: null };
 
 export async function refresh() {
 	store.overview = await api.get("/overview");
+	if (store.overview.demo && !document.querySelector(".demo-banner")) {
+		document.body.prepend(h("div", { class: "demo-banner" }, "Read-only demo: look around, nothing can be changed or run here. ",
+			h("a", { href: "https://github.com/jdeveloperweb/forja", target: "_blank" }, "Run your own in one command ↗")));
+	}
 	const s = document.getElementById("status");
 	const up = store.overview.ollama.reachable;
 	s.innerHTML = "";
@@ -36,6 +41,7 @@ const NAV = [
 	["#/flows", "flow", "Flows"],
 	["#/tools", "tools", "Tools"],
 	["#/play", "play", "Playground"],
+	["#/triggers", "clock", "Triggers"],
 	["Measure"],
 	["#/crivo", "crivo", "Crivo"],
 	["#/metrics", "metrics", "Metrics"],
@@ -96,6 +102,7 @@ async function route() {
 		case "integrations": case "connect": view = integrateView(); break;
 		case "script": view = scriptView(decodeURIComponent(clean(a))); break;
 		case "data": view = dataView(); break;
+		case "triggers": view = triggersView(decodeURIComponent(clean(a))); break;
 		default: view = homeView();
 	}
 	const v = await view;

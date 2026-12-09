@@ -32,6 +32,18 @@ const TEMPLATES = {
 		instructions: "You answer customer questions using only the knowledge base.\nAlways search it first. If the answer is not there, say you do not know and offer a human.",
 		tools: [], memory: { turns: 6, longTerm: false, recall: 0 },
 	},
+	extractor: {
+		label: "Data extractor", description: "Reads a document or message and returns the fields as JSON, checked against a schema.",
+		instructions: "You extract data from the text you are given.\nAnswer only with a JSON object with the fields of the schema. Use null for a field that is not in the text: never guess.",
+		tools: [], memory: { turns: 2, longTerm: false, recall: 0 },
+		options: { output: { type: "object", required: ["name", "date", "total"], properties: { name: { type: "string" }, date: { type: "string" }, total: { type: ["number", "null"] } } } },
+	},
+	triage: {
+		label: "Triage", description: "Sorts incoming messages by topic and urgency, as JSON, for a webhook or a queue.",
+		instructions: "You read one incoming message and classify it.\nAnswer only with JSON: category, urgency (low, normal or high) and a one-line summary.",
+		tools: [], memory: { turns: 1, longTerm: false, recall: 0 },
+		options: { output: { type: "object", required: ["category", "urgency", "summary"], properties: { category: { type: "string", enum: ["billing", "support", "sales", "other"] }, urgency: { type: "string", enum: ["low", "normal", "high"] }, summary: { type: "string", maxLength: 160 } } } },
+	},
 	blank: { label: "Blank", description: "", instructions: "", tools: [], memory: { turns: 8, longTerm: true, recall: 3 } },
 };
 
@@ -84,8 +96,24 @@ function blank(template = "blank") {
 		name: template === "blank" ? "my-agent" : template, description: tr(t.description), instructions: t.instructions, language: "auto",
 		models: { chat }, tools: t.tools.filter((x) => store.overview.toolsets.some((s) => s.name === x)),
 		confirm: [], memory: { ...t.memory }, mcp: [], knowledge: [], team: [],
-		options: { temperature: 0.2, contextWindow: 4096, maxSteps: 8 },
+		options: { temperature: 0.2, contextWindow: 4096, maxSteps: 8, ...(t.options || {}) },
 	};
+}
+
+/** Line diff of two YAML texts (longest common subsequence: agents are short). */
+export function diffView(a, b) {
+	const x = (a || "").split("\n"), y = (b || "").split("\n");
+	const n = x.length, m = y.length;
+	const L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+	for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = x[i] === y[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+	const out = h("pre", { class: "yaml diff" });
+	let i = 0, j = 0;
+	while (i < n || j < m) {
+		if (i < n && j < m && x[i] === y[j]) { out.append(h("span", {}, "  " + x[i] + "\n")); i++; j++; }
+		else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { out.append(h("span", { class: "add" }, "+ " + y[j] + "\n")); j++; }
+		else { out.append(h("span", { class: "del" }, "- " + x[i] + "\n")); i++; }
+	}
+	return out;
 }
 
 /** The blocks around an agent on the bench, shared by the builder and the playground. */
@@ -126,7 +154,7 @@ export async function agentView(name, params) {
 	let step = original ? "brain" : "purpose";
 	let selected = null;
 	let dirty = !original;
-	let tab = params?.get("tab") === "export" ? "export" : "settings";
+	let tab = ["export", "versions"].includes(params?.get("tab")) ? params.get("tab") : "settings";
 
 	const titleEl = h("div", { class: "title" });
 	const dirtyEl = h("span", { class: "badge" });
@@ -192,6 +220,17 @@ export async function agentView(name, params) {
 		palette.innerHTML = "";
 		palette.append(h("div", { class: "eyebrow" }, tr(`Step ${STEPS.findIndex((s) => s[0] === step) + 1} of ${STEPS.length}`)), h("div", { class: "lead" }, STEPS.find((s) => s[0] === step)[1]), h("p", { class: "hint" }, HINTS[step]));
 		if (step === "purpose") {
+			if (o.agents.some((a) => a.name === "agentsmith")) {
+				const ta = h("textarea", { class: "input", rows: 3, placeholder: "e.g. an agent that answers customers about their orders and opens a ticket when it cannot" });
+				palette.append(h("div", { class: "smith" }, h("b", {}, "Describe it in one sentence"),
+					h("small", { class: "muted" }, "agentsmith picks the model, the tools and the approvals, checks it, and shows it to you before creating."), ta,
+					h("button", { class: "btn primary", onclick: () => {
+						if (!ta.value.trim()) { ta.focus(); return; }
+						sessionStorage.setItem("forja.ask", tr("Create an agent: ") + ta.value.trim());
+						location.hash = "#/play/agent/agentsmith";
+					} }, icon("spark"), "Build it for me")));
+				palette.append(h("h4", { class: "eyebrow" }, "Or start from a template"));
+			}
 			for (const [key, t] of Object.entries(TEMPLATES)) {
 				palette.append(h("div", { class: "pal-item", onclick: () => applyTemplate(key) }, swatch("agent"), h("div", { class: "txt" }, h("b", {}, t.label), h("small", {}, tr(t.description) || "Start from nothing"))));
 			}
@@ -316,15 +355,127 @@ export async function agentView(name, params) {
 
 	const debouncedCanvas = debounce(() => renderCanvas(), 400);
 
+	// ---------- limits, schema, Crivo recommendation ----------
+	const spendEl = h("span");
+	const recoEl = h("div", { class: "reco" });
+
+	function schemaInput() {
+		const ta = h("textarea", { class: "input yaml", rows: 7, spellcheck: "false", placeholder: '{ "type": "object", "required": ["total"], "properties": { "total": { "type": "number" } } }' },
+			spec.options.output ? JSON.stringify(spec.options.output, null, 2) : "");
+		ta.addEventListener("input", () => {
+			const v = ta.value.trim();
+			if (!v) { spec.options.output = null; ta.style.borderColor = ""; dirty = true; renderTop(); return; }
+			try {
+				const parsed = JSON.parse(v);
+				if (typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+				spec.options.output = parsed; ta.style.borderColor = ""; dirty = true; renderTop();
+			}
+			catch { ta.style.borderColor = "var(--bad)"; }
+		});
+		return ta;
+	}
+
+	async function loadSide() {
+		spendEl.textContent = tr("Paid models only. Ollama is free.");
+		recoEl.innerHTML = "";
+		if (!original) return;
+		const enc = encodeURIComponent(original);
+		try {
+			const s = await api.get(`/agents/${enc}/spend`);
+			if (s.spentThisMonth > 0 || s.monthlyBudgetUsd) spendEl.textContent = tr(`Spent this month: US$ ${s.spentThisMonth.toFixed(2)}`) + (s.monthlyBudgetUsd ? tr(` of US$ ${s.monthlyBudgetUsd.toFixed(2)}`) : "");
+		}
+		catch { /* older server */ }
+		try {
+			const r = await api.get(`/crivo/${enc}/recommendation`);
+			recoEl.append(h("h4", { class: "eyebrow", style: { margin: "18px 0 10px" } }, "Which model to use"));
+			if (!r.recommended) {
+				recoEl.append(h("p", { class: "muted small" }, tr(`No model passed ${r.threshold}% of this agent's Crivo cases yet. Run the Crivo with a few models: Forja then recommends the smallest one that passes.`)),
+					h("a", { class: "btn", href: `#/crivo/${enc}` }, icon("crivo"), "Run the Crivo"));
+				return;
+			}
+			const m = r.recommended;
+			const same = m.model === spec.models.chat;
+			recoEl.append(h("div", { class: "reco-card" + (same ? " same" : "") },
+				h("span", { class: "badge loaded" }, tr(`${m.passRate}% passed`)),
+				h("div", {}, h("b", { class: "mono" }, m.model), h("small", { class: "muted" }, tr(` · smallest of ${m.compared} models that passes the Crivo`))),
+				same ? h("small", {}, tr("It is already the brain.")) : h("button", { class: "btn", onclick: () => { spec.models.chat = m.model; changed(); toast(tr(`${m.model} → chat`)); } }, "Use it")));
+		}
+		catch { /* no Crivo */ }
+	}
+
+	// ---------- versions ----------
+	async function renderVersions(body) {
+		if (!original) { body.append(h("p", { class: "muted" }, "Save the agent first.")); return; }
+		const enc = encodeURIComponent(original);
+		body.append(h("div", { class: "what" }, h("b", {}, "Draft and production"),
+			tr("Every save is a version. The Studio and the Crivo use the draft; the API, the apps and the triggers use the published version. Nothing published yet? Everyone uses the draft.")));
+		const list = h("div", { class: "versions" });
+		const view = h("div");
+		body.append(h("div", { class: "row", style: { gap: "8px", margin: "10px 0" } },
+			h("button", { class: "btn primary", onclick: () => publish(null) }, icon("approve"), "Publish the draft"),
+			h("button", { class: "btn ghost", onclick: unpublish }, "Unpublish")), list, view);
+		let versions = [];
+		try { versions = await api.get(`/agents/${enc}/versions`); }
+		catch (e) { list.append(h("p", { class: "muted" }, e.message)); return; }
+		if (!versions.length) list.append(h("p", { class: "muted small" }, "No versions yet: save once."));
+		const latest = versions[0]?.version;
+		for (const v of versions) {
+			list.append(h("div", { class: "version" + (v.published ? " pub" : "") },
+				h("b", { class: "mono" }, "v" + v.version),
+				v.published ? h("span", { class: "badge loaded" }, "published") : v.version === latest ? h("span", { class: "badge" }, "draft") : null,
+				h("small", { class: "muted" }, new Date(v.savedAt).toLocaleString()),
+				v.note ? h("small", {}, v.note) : null,
+				h("span", { style: { flex: 1 } }),
+				h("button", { class: "btn ghost small", onclick: () => show(v.version) }, "Changes"),
+				v.published ? null : h("button", { class: "btn ghost small", onclick: () => publish(v.version) }, "Publish"),
+				v.version === latest ? null : h("button", { class: "btn ghost small", onclick: () => restore(v.version) }, "Restore")));
+		}
+		async function show(n) {
+			const cur = await api.get(`/agents/${enc}/versions/${n}`);
+			const prev = versions.find((x) => x.version < n);
+			const before = prev ? (await api.get(`/agents/${enc}/versions/${prev.version}`)).yaml : "";
+			view.replaceChildren(h("h4", { class: "eyebrow", style: { margin: "14px 0 8px" } }, prev ? tr(`v${prev.version} → v${n}`) : tr(`v${n}`)), diffView(before, cur.yaml));
+		}
+		async function publish(n) {
+			const note = prompt(tr("A note for this version (optional):"), "") ?? null;
+			if (note === null) return;
+			try {
+				const r = await api.post(`/agents/${enc}/publish`, { version: n, note });
+				const best = (r.crivo || []).map((x) => x.cases ? x.passed / x.cases : 0).reduce((a, b) => Math.max(a, b), 0);
+				if (!(r.crivo || []).length) toast(tr(`v${r.version} published, without going through the Crivo: run it to know it works.`), true);
+				else if (best < 0.8) toast(tr(`v${r.version} published, but its best Crivo score is ${Math.round(best * 100)}%.`), true);
+				else toast(tr(`v${r.version} published`));
+				renderInspector();
+			}
+			catch (e) { toast(e.message, true); }
+		}
+		async function unpublish() {
+			await api.post(`/agents/${enc}/unpublish`, {});
+			toast(tr("Unpublished: everyone uses the draft."));
+			renderInspector();
+		}
+		async function restore(n) {
+			if (!confirm(tr(`Bring back v${n}? It becomes a new draft; nothing is lost.`))) return;
+			await api.post(`/agents/${enc}/versions/${n}/restore`, {});
+			const r = await api.get(`/agents/${enc}`);
+			spec = r.spec; normalize(spec); dirty = false;
+			toast(tr(`v${n} restored as the draft`));
+			render();
+			tab = "versions"; renderInspector();
+		}
+	}
+
 	function renderInspector() {
 		inspector.innerHTML = "";
 		inspector.append(h("div", { class: "tabs" },
 			h("button", { class: tab === "settings" ? "on" : "", onclick: () => { tab = "settings"; renderInspector(); } }, "Settings"),
 			h("button", { class: tab === "yaml" ? "on" : "", onclick: () => { tab = "yaml"; renderInspector(); } }, "YAML"),
+			h("button", { class: tab === "versions" ? "on" : "", onclick: () => { tab = "versions"; renderInspector(); } }, "Versions"),
 			h("button", { class: tab === "export" ? "on" : "", onclick: () => { tab = "export"; renderInspector(); } }, "Take it anywhere")));
 		const body = h("div", { class: "body" });
 		inspector.append(body);
 		if (tab === "export") { renderExport(body); return; }
+		if (tab === "versions") { renderVersions(body); return; }
 		if (tab === "yaml") {
 			const pre = h("pre", { class: "yaml" }, "…");
 			const lines = h("span", { class: "lines" }, "–");
@@ -353,7 +504,20 @@ export async function agentView(name, params) {
 				field("Answer", h("select", { class: "input", onchange: (e) => { spec.options.answer = e.target.value; changed(); } },
 					[["text", "Text"], ["code", "Code only"]].map(([k, label]) => h("option", { value: k, selected: (spec.options.answer || "text") === k ? "selected" : null }, label))),
 					"Code only: the answer is just the code blocks, with no words around them and without the checks used to prove it."),
+				h("h4", { class: "eyebrow", style: { margin: "18px 0 10px" } }, "Limits and fallback"),
+				field("Fallback models", text((spec.models.fallback || []).join(", "), (v) => { spec.models.fallback = v.split(",").map((x) => x.trim()).filter(Boolean); }, { placeholder: "e.g. qwen2.5:14b, claude-haiku-4-5", list: "forja-models" }),
+					"If the brain fails, times out or keeps breaking the rules, Forja tries the next model in this list."),
+				h("datalist", { id: "forja-models" }, o.models.map((m) => h("option", { value: m.name }))),
+				field("Time limit (seconds)", text(spec.options.timeoutSeconds, (v) => { spec.options.timeoutSeconds = parseInt(v) || null; }, { type: "number", min: "5", placeholder: "no limit" }),
+					"The run stops when it takes longer than this."),
+				field("Monthly budget (US$)", text(spec.options.monthlyBudgetUsd, (v) => { spec.options.monthlyBudgetUsd = v === "" ? null : parseFloat(v); }, { type: "number", step: "0.5", min: "0", placeholder: "no limit" }),
+					spendEl),
+				h("h4", { class: "eyebrow", style: { margin: "18px 0 10px" } }, "Structured answer"),
+				field("JSON schema of the answer", schemaInput(),
+					"Optional. With a schema the agent must answer JSON that fits it: Forja checks the answer and asks again when it does not. /ask returns it parsed in data."),
+				recoEl,
 			);
+			loadSide();
 		}
 		else if (kind === "model") {
 			const sel = h("select", { class: "input", onchange: (e) => { spec.models[key] = e.target.value; changed(); } },

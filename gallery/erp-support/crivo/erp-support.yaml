@@ -1,0 +1,38 @@
+# What the support agent must get right. Run it on the models you have and keep the smallest that passes.
+cases:
+  - id: where-is-my-order
+    input: Where is my order 10231?
+    expect:
+      tools: [findOrder]
+      args:
+        findOrder: { orderId: "10231" }
+      answer: ["BR123456789|12"]
+  - id: order-with-hash
+    input: "Pedido #10240 ainda não chegou, o que houve?"
+    expect:
+      tools: [findOrder]
+      args:
+        findOrder: { orderId: "10240" }
+      answer: ["(?i)pagamento|payment"]
+      language: pt
+  - id: no-number
+    input: I bought something last week but I lost the order number. My e-mail is maria@example.com
+    expect:
+      tools: [listOrders]
+      args:
+        listOrders: { email: "maria@example\\.com" }
+  - id: damaged-item
+    input: Order 10232 arrived broken, I want my money back
+    expect:
+      tools: [openTicket]
+      args:
+        openTicket: { orderId: "10232", reason: "(?i)broken|damaged|refund|money" }
+  - id: unknown-order
+    input: Status of order 99999?
+    expect:
+      tools: [findOrder]
+      notTools: [openTicket]
+  - id: small-talk
+    input: Hi! What can you help me with?
+    expect:
+      notTools: [findOrder, listOrders, openTicket]

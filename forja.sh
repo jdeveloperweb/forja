@@ -15,6 +15,7 @@
 #   ./forja.sh crivo coder   roda os testes (evals) do agente; sai com erro se não passar
 #   ./forja.sh export        baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
 #   ./forja.sh import forja.zip   mostra o que muda e, com --yes, importa (sem --yes só mostra)
+#   ./forja.sh add <link>    traz agentes de um link (GitHub, zip, YAML); com --yes, importa
 #   ./forja.sh crivo coder qwen2.5:7b qwen2.5:14b   ...em cada modelo
 #   ./forja.sh update        baixa a versão nova (imagem e código) e sobe de novo; --build constrói aqui
 #   ./forja.sh down          para tudo (agentes, modelos e conversas ficam guardados)
@@ -255,6 +256,25 @@ cmd_import() {
   out=$(mktemp)
   code=$(curl -sS -o "$out" -w '%{http_code}' ${auth[@]+"${auth[@]}"} -X POST -H 'Content-Type: application/zip' \
     --data-binary "@$file" "$base/forja/api/bundle?apply=$apply") || { rm -f "$out"; die "O Studio não respondeu em $base"; }
+  bundle_report "$out" "$code" "$apply" "./forja.sh import $file --yes"
+}
+
+# Traz agentes de um link: repositório ou pasta do GitHub, um zip, ou um YAML/TS solto.
+cmd_add() {
+  [ $# -gt 0 ] || die "Diga o link: ./forja.sh add https://github.com/jdeveloperweb/forja/tree/main/gallery/erp-support [--yes]"
+  local link=$1 apply=false base out code; base=$(base_url)
+  case "$link" in https://*) ;; *) die "Só links https://" ;; esac
+  case "$link" in *'"'*|*'\'*) die "Link inválido" ;; esac
+  [ "${2:-}" = "--yes" ] && apply=true
+  local auth=() pw; pw=$(env_get FORJA_PASSWORD); [ -n "$pw" ] && auth=(-u "forja:$pw")
+  out=$(mktemp)
+  code=$(curl -sS -o "$out" -w '%{http_code}' ${auth[@]+"${auth[@]}"} -X POST -H 'Content-Type: application/json' \
+    --data-binary "{\"url\": \"$link\"}" "$base/forja/api/bundle/from-url?apply=$apply") || { rm -f "$out"; die "O Studio não respondeu em $base"; }
+  bundle_report "$out" "$code" "$apply" "./forja.sh add $link --yes"
+}
+
+bundle_report() {
+  local out=$1 code=$2 apply=$3 again=$4
   if command -v python3 >/dev/null 2>&1; then
     python3 - "$out" <<'PY'
 import json, sys
@@ -269,10 +289,10 @@ PY
     cat "$out"; echo
   fi
   local applied; applied=$(grep -o '"applied":[a-z]*' "$out" | cut -d: -f2); rm -f "$out"
-  [ "$code" = 200 ] || die "O Studio recusou o zip (HTTP $code)."
-  if [ "$applied" = true ]; then ok "Importado. As chaves não vêm no zip: cadastre em Modelos e chaves."
+  [ "$code" = 200 ] || die "O Studio recusou (HTTP $code)."
+  if [ "$applied" = true ]; then ok "Importado. As chaves não vêm junto: cadastre em Modelos e chaves."
   elif [ "$apply" = true ]; then die "Nada foi importado: corrija os arquivos marcados com ✗."
-  else say "Isso é só a prévia. Para importar: ./forja.sh import $file --yes"; fi
+  else say "Isso é só a prévia. Para importar: $again"; fi
 }
 
 cmd_update() {
@@ -297,5 +317,6 @@ case "${1:-help}" in
   crivo|test) shift; cmd_crivo "$@" ;;
   export) shift; cmd_export "$@" ;;
   import) shift; cmd_import "$@" ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//' ;;
+  add) shift; cmd_add "$@" ;;
+  *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

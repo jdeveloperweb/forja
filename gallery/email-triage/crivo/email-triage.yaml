@@ -1,0 +1,31 @@
+cases:
+  - id: payment-blocked
+    input: |
+      Subject: URGENT - card declined, our team cannot log in
+      Hi, our subscription payment failed this morning and now 12 people are locked out. Please fix today.
+    expect:
+      answer: ['"category"\s*:\s*"billing"', '"urgency"\s*:\s*"high"', '"replyNeeded"\s*:\s*true']
+  - id: quote-request
+    input: |
+      Assunto: Orçamento para 40 licenças
+      Bom dia! Gostaríamos de um orçamento para 40 licenças anuais. Vocês dão desconto para ONG?
+    expect:
+      answer: ['"category"\s*:\s*"sales"', '"urgency"\s*:\s*"normal"']
+  - id: bug-report
+    input: |
+      Subject: export to PDF is broken
+      Since yesterday the PDF export gives a blank page. Not blocking us, we use CSV meanwhile.
+    expect:
+      answer: ['"category"\s*:\s*"support"', '"urgency"\s*:\s*"(normal|low)"']
+  - id: newsletter
+    input: |
+      Subject: Our December newsletter is here!
+      Read about our 5 favourite productivity tips for the holidays. Unsubscribe at any time.
+    expect:
+      answer: ['"category"\s*:\s*"other"', '"urgency"\s*:\s*"low"', '"replyNeeded"\s*:\s*false']
+  - id: legal-deadline
+    input: |
+      Assunto: Notificação - prazo de 48 horas
+      Prezados, segue notificação extrajudicial referente à nota fiscal 3321 em aberto. Prazo de 48 horas para manifestação.
+    expect:
+      answer: ['"urgency"\s*:\s*"high"']

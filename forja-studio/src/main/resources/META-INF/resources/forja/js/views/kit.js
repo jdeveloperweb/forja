@@ -2,7 +2,7 @@
 // the ways to plug an agent into anything else.
 import { t as tr } from "../i18n.js";
 import { api } from "../api.js";
-import { h, icon, swatch, toast, fmtMs, fmtBytes } from "../ui.js";
+import { h, icon, swatch, toast, fmtMs, fmtBytes, modal } from "../ui.js";
 import { store, refresh } from "../app.js";
 
 const enc = encodeURIComponent;
@@ -322,26 +322,55 @@ export async function modelsView(tab) {
 	el.append(head("Models", "Brains for your agents",
 		"Open-weight models run free on your own hardware through Ollama. Hosted models (OpenAI, Anthropic, Gemini, Groq…) answer faster and reason better, and cost per token. Mix them: a hosted brain for the hard agent, a local one for the rest."),
 	tabs, body);
-	if (tab === "local") body.append(localModels(o));
+	if (tab === "local") body.append(localModels(o, await api.get("/model-profiles").catch(() => ({}))));
 	else if (tab === "hosted") body.append(await hostedModels());
 	else body.append(await keysPanel());
 	return el;
 }
 
-function localModels(o) {
+function profileEditor(name, prof, done) {
+	const lab = (label, control, hint) => h("label", { class: "field" }, h("span", {}, label), control, hint ? h("small", { class: "muted" }, hint) : null);
+	const d = { contextWindow: prof?.contextWindow ?? "", temperature: prof?.temperature ?? "", keepAlive: prof?.keepAlive ?? "", notes: prof?.notes ?? "" };
+	const inp = (k, attrs) => h("input", { class: "input", value: d[k], ...attrs, oninput: (e) => { d[k] = e.target.value; } });
+	let close;
+	const save = async () => {
+		const body = {
+			contextWindow: d.contextWindow === "" ? null : parseInt(d.contextWindow),
+			temperature: d.temperature === "" ? null : parseFloat(d.temperature),
+			keepAlive: d.keepAlive || null, notes: d.notes || null,
+		};
+		try { await api.put(`/model-profiles/${encodeURIComponent(name)}`, body); toast(tr(`Profile of ${name} saved`)); close(); done(); }
+		catch (e) { toast(e.message, true); }
+	};
+	close = modal(h("div", {},
+		h("h3", {}, tr(`Profile of ${name}`)),
+		h("p", { class: "muted small" }, "Settings of the model itself, for every agent that uses it: one context window per model keeps Ollama from reloading it between agents. Empty = what each agent asks."),
+		lab("Context window", inp("contextWindow", { type: "number", step: "1024", placeholder: "e.g. 8192" }), "Every agent on this model uses this window."),
+		lab("Temperature", inp("temperature", { type: "number", step: "0.1", min: "0", max: "2", placeholder: "e.g. 0.1" }), "Used by agents that keep the default temperature."),
+		lab("Keep in memory", inp("keepAlive", { placeholder: "e.g. 30m, 24h, -1" }), "How long Ollama keeps it loaded after the last use."),
+		lab("Notes", inp("notes", { placeholder: "e.g. good with tools, slow on long texts" })),
+		h("div", { class: "row", style: { gap: "8px", marginTop: "12px" } },
+			h("button", { class: "btn primary", onclick: save }, icon("save"), "Save"),
+			h("button", { class: "btn ghost", onclick: () => close() }, "Cancel"))));
+}
+
+function localModels(o, profiles = {}) {
 	const usedBy = (m) => o.agents.filter((a) => Object.values(a.models || {}).includes(m)).map((a) => a.name);
 	const local = o.models.filter((m) => !m.provider);
 	return h("div", {},
 		h("p", { class: "lesson" }, "On a server without a GPU, size decides speed: 3B answers in a blink but trips on tools, 7–8B is the sweet spot for an agent, 14B reasons better at a third of the speed."),
 		!o.ollama.reachable ? h("div", { class: "empty" }, tr(`Ollama is not answering at ${o.ollama.url}.`))
 			: h("div", { class: "card" }, h("table", { class: "tbl" },
-				h("thead", {}, h("tr", {}, ["Model", "Size", "Params", "Quant", "Can", "In memory", "Used by"].map((c) => h("th", {}, c)))),
+				h("thead", {}, h("tr", {}, ["Model", "Size", "Params", "Quant", "Can", "In memory", "Used by", "Profile"].map((c) => h("th", {}, c)))),
 				h("tbody", {}, local.map((m) => h("tr", {},
 					h("td", {}, h("div", { class: "row", style: { gap: "8px" } }, swatch(m.capabilities.includes("vision") ? "vision" : m.capabilities.includes("embedding") ? "knowledge" : "model", 22), h("b", { class: "mono" }, m.name))),
 					h("td", { class: "num" }, fmtBytes(m.size)), h("td", { class: "num" }, m.parameters || "–"), h("td", { class: "mono small" }, m.quantization || ""),
 					h("td", {}, h("div", { class: "chips" }, m.capabilities.filter((c) => c !== "completion").map((c) => h("span", { class: "badge " + c }, c)))),
 					h("td", {}, m.loaded ? h("span", { class: "badge loaded" }, "loaded") : ""),
-					h("td", { class: "small" }, usedBy(m.name).join(", "))))))),
+					h("td", { class: "small" }, usedBy(m.name).join(", ")),
+					h("td", {}, h("button", { class: "btn sm" + (profiles[m.name] ? "" : " ghost"), title: profiles[m.name]?.notes || "Settings for every agent on this model",
+						onclick: () => profileEditor(m.name, profiles[m.name], () => { location.reload(); }) },
+						profiles[m.name] ? [profiles[m.name].contextWindow ? tr(`ctx ${profiles[m.name].contextWindow}`) : tr("tuned"), profiles[m.name].keepAlive ? " · " + profiles[m.name].keepAlive : ""] : "Tune"))))))),
 		h("p", { class: "small muted", style: { marginTop: "12px" } }, "Install more with ", h("span", { class: "mono" }, "ollama pull <model>"), ". Models that can use tools are the ones that can be an agent's brain."));
 }
 

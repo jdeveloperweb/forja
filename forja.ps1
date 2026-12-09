@@ -11,6 +11,7 @@
 #   forja crivo coder     roda os testes (evals) do agente; sai com erro se não passar
 #   forja export          baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
 #   forja import forja.zip [--yes]   mostra o que muda; com --yes, importa
+#   forja add <link> [--yes]   traz agentes de um link (GitHub, zip, YAML); com --yes, importa
 #   forja down            para tudo (agentes, modelos e conversas ficam guardados)
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
@@ -177,6 +178,34 @@ switch ($cmd) {
 		catch { Die "O Studio não respondeu em $base" }
 		Ok "Exportado: $file (chaves e histórico não vão junto)"
 	}
+	"add" {
+		if (-not $rest.Count -or -not $rest[0].StartsWith("https://")) { Die "Diga o link https: forja add https://github.com/jdeveloperweb/forja/tree/main/gallery/erp-support [--yes]" }
+		$apply = ($rest.Count -gt 1 -and $rest[1] -eq "--yes")
+		$url = Get-EnvValue FORJA_PUBLIC_URL
+		$base = if ($url) { $url.TrimEnd("/") } else { "http://localhost:$(Get-EnvValue FORJA_PORT)" }
+		$headers = @{}; $pw = Get-EnvValue FORJA_PASSWORD
+		if ($pw) { $headers.Authorization = "Basic " + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("forja:$pw")) }
+		$body = [Text.Encoding]::UTF8.GetBytes((@{ url = $rest[0] } | ConvertTo-Json -Compress))
+		try {
+			$r = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/forja/api/bundle/from-url?apply=$($apply.ToString().ToLower())" `
+				-Headers $headers -ContentType "application/json" -Body $body
+			$result = $r.Content | ConvertFrom-Json
+		}
+		catch {
+			$resp = $_.Exception.Response
+			if (-not $resp) { Die "O Studio não respondeu em $base" }
+			$text = (New-Object IO.StreamReader($resp.GetResponseStream())).ReadToEnd()
+			Die "O Studio recusou o link: $text"
+		}
+		$label = @{ new = "novo"; changed = "substitui o daqui"; same = "já é igual" }
+		foreach ($i in $result.items) {
+			$what = if ($i.error) { "✗ $($i.error)" } else { $label[$i.status] }
+			Write-Host ("  {0,-40} {1}" -f $i.path, $what)
+		}
+		if ($result.applied) { Ok "Importado. As chaves não vêm junto: cadastre em Modelos e chaves." }
+		elseif ($apply) { Die "Nada foi importado: corrija os arquivos marcados com ✗." }
+		else { Say "Isso é só a prévia. Para importar: forja add $($rest[0]) --yes" }
+	}
 	"import" {
 		if (-not $rest.Count -or -not (Test-Path $rest[0])) { Die "Diga o zip: forja import forja.zip [--yes]" }
 		$apply = ($rest.Count -gt 1 -and $rest[1] -eq "--yes")
@@ -235,5 +264,5 @@ switch ($cmd) {
 		}
 		if ($code -eq 200) { Ok "$agent passou no Crivo." } elseif ($code -eq 422) { Die "$agent não passou no Crivo." } else { Die "O Crivo respondeu HTTP $code." }
 	}
-	default { Get-Content $PSCommandPath -TotalCount 14 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
+	default { Get-Content $PSCommandPath -TotalCount 15 | Select-Object -Skip 1 | ForEach-Object { $_ -replace '^# ?', '' } }
 }

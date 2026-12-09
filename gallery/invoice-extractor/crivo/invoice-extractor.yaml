@@ -1,0 +1,47 @@
+# Each case is an invoice text and the values that must come out. The JSON schema is checked by
+# Forja on every run; these cases check the values.
+cases:
+  - id: nfe-produto
+    input: |
+      DANFE - Documento Auxiliar da Nota Fiscal Eletrônica
+      PAPELARIA BOA VISTA LTDA  CNPJ 12.345.678/0001-90
+      NF-e Nº 000.004.512  Série 1  Data de emissão: 03/11/2026
+      Cadernos 10 un x R$ 18,90 = R$ 189,00
+      Canetas 20 un x R$ 2,50 = R$ 50,00
+      VALOR TOTAL DA NOTA: R$ 239,00
+    expect:
+      answer:
+        - '"taxId"\s*:\s*"12\.345\.678/0001-90"'
+        - '"number"\s*:\s*"0*4512"'
+        - '"issueDate"\s*:\s*"2026-11-03"'
+        - '"total"\s*:\s*239(\.0+)?\b'
+        - '"currency"\s*:\s*"BRL"'
+  - id: nfse-servico
+    input: |
+      PREFEITURA MUNICIPAL DE CAMPINAS - NOTA FISCAL DE SERVIÇOS ELETRÔNICA
+      Número da Nota: 2026/1187   Emitida em 28/10/2026 14:02
+      Prestador: Ana Souza Consultoria ME - CNPJ 98.765.432/0001-10
+      Serviço: consultoria em processos, outubro/2026
+      Valor dos serviços: R$ 4.750,00   ISS (2%): R$ 95,00
+    expect:
+      answer:
+        - '"issuer"\s*:\s*"[^"]*Ana Souza'
+        - '"issueDate"\s*:\s*"2026-10-28"'
+        - '"total"\s*:\s*4750(\.0+)?\b'
+  - id: foreign-invoice
+    input: |
+      INVOICE #INV-0093   Date: Nov 14, 2026
+      From: Nordic Pixels AB, VAT SE556677889901
+      Design retainer, November ............ EUR 1,200.00
+      Total due: EUR 1,200.00
+    expect:
+      answer:
+        - '"currency"\s*:\s*"EUR"'
+        - '"total"\s*:\s*1200(\.0+)?\b'
+        - '"issueDate"\s*:\s*"2026-11-14"'
+  - id: missing-date
+    input: "Recibo da Padaria Pão Quente, CNPJ 11.222.333/0001-44, total R$ 32,40"
+    expect:
+      answer:
+        - '"issueDate"\s*:\s*null'
+        - '"total"\s*:\s*32\.4'

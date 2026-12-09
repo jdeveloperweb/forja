@@ -5,7 +5,7 @@ import { h, icon, fmtMs, COLORS } from "./ui.js";
 const ICON = {
 	"route": "route", "memory.recalled": "memory", "model.started": "model", "model.completed": "model",
 	"model.failed": "model", "tool.started": "tools", "tool.completed": "tools", "tool.failed": "tools",
-	"repair": "wrench", "confirm.required": "approve", "approve.required": "approve", "approve.answered": "approve",
+	"repair": "wrench", "model.escalated": "route", "confirm.required": "approve", "approve.required": "approve", "approve.answered": "approve",
 	"step.started": "flow", "step.completed": "flow", "model.notools": "model", "mcp.error": "mcp",
 	"run.completed": "spark", "run.failed": "x",
 };
@@ -57,6 +57,7 @@ export function traceLine(e, top) {
 			kind = "model"; break;
 		case "model.failed": body = tr(`model failed: ${d.error}`); cls = "fail"; break;
 		case "model.notools": body = d.message; cls = "repair"; break;
+		case "model.escalated": body = [h("b", {}, "climbed the ladder: "), tr(`${d.from} → ${d.to}`), d.reason ? h("small", {}, " " + tr(d.reason)) : null]; kind = "model"; cls = "repair"; break;
 		case "tool.started": body = [h("b", {}, d.name), h("small", {}, tr(` ${short(d.arguments, 200)}`))]; kind = blockKind(d.block); break;
 		case "tool.completed": body = [tr(`${d.name} → `), h("small", {}, fmtMs(d.ms)), h("pre", {}, short(d.result, 600))]; kind = blockKind(d.block); break;
 		case "tool.failed": body = tr(`${d.name} failed: ${d.error}`); kind = "tools"; cls = "fail"; break;

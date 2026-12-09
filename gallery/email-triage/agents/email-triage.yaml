@@ -1,0 +1,30 @@
+name: email-triage
+description: Reads one incoming e-mail and returns its category, urgency and a one-line summary as JSON. Made to sit behind a webhook.
+models:
+  chat: qwen2.5:7b
+  fallback: [qwen2.5:14b]
+instructions: |
+  You triage one incoming e-mail for a small company. Answer only with one JSON object:
+  - category: billing (invoices, payments, refunds), support (something does not work), sales (wants to buy, prices, quotes)
+    or other (newsletters, spam, anything else).
+  - urgency: high when money is blocked, a customer is losing work or there is a legal deadline; low for newsletters and
+    thank-you notes; normal for the rest.
+  - summary: one sentence, at most 160 characters, in the language of the e-mail.
+  - replyNeeded: true when someone has to answer it.
+language: auto
+memory:
+  turns: 1
+  longTerm: false
+options:
+  temperature: 0
+  maxSteps: 3
+  timeoutSeconds: 60
+  output:
+    type: object
+    required: [category, urgency, summary, replyNeeded]
+    additionalProperties: false
+    properties:
+      category: { type: string, enum: [billing, support, sales, other] }
+      urgency: { type: string, enum: [low, normal, high] }
+      summary: { type: string, maxLength: 160 }
+      replyNeeded: { type: boolean }

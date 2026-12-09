@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "name": "erp-support",
+      "title": "ERP order support",
+      "description": "Answers customers about orders, deliveries and tracking from your ERP, and opens a ticket (after your approval) when it cannot solve it. Comes with a sample ERP in TypeScript to swap for your API.",
+      "url": "https://github.com/jdeveloperweb/forja/tree/main/gallery/erp-support",
+      "tags": [
+        "support",
+        "tools",
+        "approval",
+        "pt/en"
+      ],
+      "model": "qwen2.5:7b",
+      "cases": 6
+    },
+    {
+      "name": "invoice-extractor",
+      "title": "Invoice extractor (NF-e)",
+      "description": "Turns the text of an invoice, Brazilian NF-e and NFS-e included, into JSON checked against a schema: issuer, CNPJ, number, date, total, currency.",
+      "url": "https://github.com/jdeveloperweb/forja/tree/main/gallery/invoice-extractor",
+      "tags": [
+        "extraction",
+        "JSON schema",
+        "NF-e"
+      ],
+      "model": "qwen2.5:7b",
+      "cases": 4
+    },
+    {
+      "name": "email-triage",
+      "title": "E-mail triage",
+      "description": "Category, urgency and a one-line summary of each incoming e-mail, as JSON. Put it behind a webhook trigger and call it from your mail server or n8n.",
+      "url": "https://github.com/jdeveloperweb/forja/tree/main/gallery/email-triage",
+      "tags": [
+        "classification",
+        "JSON schema",
+        "webhook"
+      ],
+      "model": "qwen2.5:7b",
+      "cases": 5
+    }
+  ]
+}

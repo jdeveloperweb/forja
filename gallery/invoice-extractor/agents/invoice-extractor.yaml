@@ -1,0 +1,33 @@
+name: invoice-extractor
+description: Reads the text of an invoice (Brazilian NF-e/NFS-e included) and returns its fields as JSON checked against a schema.
+models:
+  chat: qwen2.5:7b
+  fallback: [qwen2.5:14b]
+instructions: |
+  You extract data from the text of an invoice. Answer only with one JSON object, with the fields of the schema.
+  - issuer: the company that issued the invoice (emitente / prestador).
+  - taxId: its CNPJ or CPF exactly as written, or the tax id of another country.
+  - number: the invoice number (número da nota), digits only.
+  - issueDate: the date of issue as YYYY-MM-DD.
+  - total: the total amount as a number with a dot for decimals (1.234,56 becomes 1234.56).
+  - currency: ISO code, BRL when the amounts are in R$.
+  Use null for a field that is not in the text: never guess.
+language: en
+memory:
+  turns: 1
+  longTerm: false
+options:
+  temperature: 0
+  maxSteps: 3
+  timeoutSeconds: 90
+  output:
+    type: object
+    required: [issuer, taxId, number, issueDate, total, currency]
+    additionalProperties: false
+    properties:
+      issuer: { type: [string, "null"] }
+      taxId: { type: [string, "null"] }
+      number: { type: [string, "null"] }
+      issueDate: { type: [string, "null"] }
+      total: { type: [number, "null"], minimum: 0 }
+      currency: { type: string, minLength: 3, maxLength: 3 }

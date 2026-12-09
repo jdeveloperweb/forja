@@ -65,13 +65,18 @@ public class OpsApi {
 
 	private final Bundle bundle;
 
+	/** A public demo must not hand out the webhook tokens. */
+	private final boolean demo;
+
 	private volatile String galleryCache;
 
 	private volatile long galleryAt;
 
 	public OpsApi(ModelProfiles profiles, OllamaModels models, AgentVersions versions, AgentSpecStore agents,
 			Triggers triggers, RunStore runs, AgentRunner runner, Crivo crivo, ForjaProperties props, FlowStore flows,
-			dev.forja.tool.http.HttpTools httpTools, dev.forja.tool.script.ScriptTools scripts) {
+			dev.forja.tool.http.HttpTools httpTools, dev.forja.tool.script.ScriptTools scripts,
+			org.springframework.core.env.Environment env) {
+		this.demo = "true".equals(env.getProperty("forja.demo", ""));
 		this.profiles = profiles;
 		this.models = models;
 		this.versions = versions;
@@ -131,6 +136,16 @@ public class OpsApi {
 	}
 
 	// ---- 7. versions and publishing ----
+
+	/** The published version of each agent that has one, for the agent cards. */
+	@GetMapping("/forja/api/agents-published")
+	public Map<String, Integer> published() {
+		Map<String, Integer> out = new LinkedHashMap<>();
+		for (var a : this.agents.list()) {
+			this.versions.published(a.name()).ifPresent(v -> out.put(a.name(), v.version()));
+		}
+		return out;
+	}
 
 	@GetMapping("/forja/api/agents/{name}/versions")
 	public List<Map<String, Object>> versions(@PathVariable String name) {
@@ -237,7 +252,7 @@ public class OpsApi {
 		out.put("text", t.text() == null ? "" : t.text());
 		out.put("enabled", t.enabled());
 		out.put("webhook", t.webhook());
-		out.put("token", t.token());
+		out.put("token", this.demo ? "" : t.token());
 		this.triggers.next(t).ifPresent(n -> out.put("next", n.toInstant().toEpochMilli()));
 		this.triggers.lastFired(t.name()).ifPresent(f -> out.put("last", f));
 		out.put("runs", this.runs.list(null, "trigger:" + t.name(), 5));
