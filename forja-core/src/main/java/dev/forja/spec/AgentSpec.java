@@ -49,9 +49,22 @@ public record AgentSpec(String name, String description, Models models, String i
 	 * @param reasoning a bigger model, used only when the router asks for it
 	 * @param vision a multimodal model, exposed to the agent as the {@code look_at_image} tool
 	 * @param embedding the embedding model behind long-term memory and knowledge search
+	 * @param fallback the model ladder: when a run on {@code chat} fails (an error, the required
+	 * tool never passed, the answer never matched its schema), it runs again on the next model
+	 * here, in order, e.g. a 3b, then a 7b, then a paid one
 	 */
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)
-	public record Models(String chat, String router, String reasoning, String vision, String embedding) {
+	public record Models(String chat, String router, String reasoning, String vision, String embedding,
+			List<String> fallback) {
+
+		public Models {
+			fallback = fallback == null ? List.of() : List.copyOf(fallback);
+		}
+
+		public Models(String chat, String router, String reasoning, String vision, String embedding) {
+			this(chat, router, reasoning, vision, embedding, List.of());
+		}
+
 	}
 
 	/**
@@ -90,15 +103,18 @@ public record AgentSpec(String name, String description, Models models, String i
 	 * @param mustUse tools the agent has to call before it answers (one of them is enough).
 	 * Small models sometimes answer as if they had used a tool; when the answer comes without
 	 * one, Forja asks once more, saying which tool to use
+	 * @param answer what the answer may hold: {@code text} (the default) or {@code code}, for
+	 * agents whose answer is only code: the words around the code blocks are dropped, and so is
+	 * the {@code return [{ case, got, expected }]} used to prove it
+	 * @param timeoutSeconds the longest a run may take before it is stopped (null: no limit)
+	 * @param monthlyBudgetUsd the most its paid models may cost in a calendar month; once spent,
+	 * runs on paid models are refused (null: no limit)
+	 * @param output a JSON Schema the answer must match: the answer is then only that JSON,
+	 * checked, and the agent is asked again when it does not match
 	 */
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)
-	/**
-	 * How the agent runs. {@code answer} is what its answer may hold: {@code text} (the default)
-	 * or {@code code}, for agents whose answer is only code: the words around the code blocks are
-	 * dropped, and so is the {@code return [{ case, got, expected }]} used to prove it.
-	 */
 	public record Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse,
-			String answer) {
+			String answer, Integer timeoutSeconds, Double monthlyBudgetUsd, Map<String, Object> output) {
 
 		public static final Options DEFAULT = new Options(0.2, 4096, 8, List.of(), "text");
 
@@ -108,10 +124,18 @@ public record AgentSpec(String name, String description, Models models, String i
 			maxSteps = maxSteps == null || maxSteps < 1 ? 8 : maxSteps;
 			mustUse = mustUse == null ? List.of() : List.copyOf(mustUse);
 			answer = "code".equalsIgnoreCase(answer == null ? "" : answer.strip()) ? "code" : "text";
+			timeoutSeconds = timeoutSeconds == null || timeoutSeconds < 1 ? null : timeoutSeconds;
+			monthlyBudgetUsd = monthlyBudgetUsd == null || monthlyBudgetUsd < 0 ? null : monthlyBudgetUsd;
+			output = output == null || output.isEmpty() ? null : java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(output));
 		}
 
 		public Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse) {
 			this(temperature, contextWindow, maxSteps, mustUse, "text");
+		}
+
+		public Options(Double temperature, Integer contextWindow, Integer maxSteps, List<String> mustUse,
+				String answer) {
+			this(temperature, contextWindow, maxSteps, mustUse, answer, null, null, null);
 		}
 
 		/** Whether the answer is code alone. */

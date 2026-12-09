@@ -69,6 +69,14 @@ public class RunStore {
 			.orElseThrow(() -> new IllegalArgumentException("No run " + id));
 	}
 
+	/** Every run started after {@code since}, oldest first (no traces). */
+	public List<RunRecord> since(long since) {
+		return this.jdbc.sql("SELECT " + COLUMNS + " FROM forja_runs WHERE started_at >= ? ORDER BY started_at")
+			.param(since)
+			.query(RunStore::map)
+			.list();
+	}
+
 	/** Per model numbers for an agent (or all agents), for runs started after {@code since}. */
 	public List<ModelStats> stats(String agent, long since) {
 		List<RunRecord> runs = this.jdbc
@@ -82,6 +90,34 @@ public class RunStore {
 		List<ModelStats> stats = new ArrayList<>();
 		byModel.forEach((model, list) -> stats.add(ModelStats.of(model, list)));
 		return stats;
+	}
+
+	/** What a run's paid models cost: kept apart from the run, so a cleared history keeps the month's spend. */
+	public void recordSpend(String runId, String agent, double usd, long at) {
+		this.jdbc.sql("INSERT OR REPLACE INTO forja_spend(run_id, agent, usd, at) VALUES (?, ?, ?, ?)")
+			.params(runId, agent, usd, at)
+			.update();
+	}
+
+	/** What an agent's paid models cost since a moment (e.g. the start of the month). */
+	public double spentSince(String agent, long since) {
+		Double sum = this.jdbc.sql("SELECT SUM(usd) FROM forja_spend WHERE agent = ? AND at >= ?")
+			.params(agent, since)
+			.query(Double.class)
+			.optional()
+			.orElse(0.0);
+		return sum == null ? 0 : sum;
+	}
+
+	/** Spend per agent since a moment. */
+	public Map<String, Double> spendByAgent(long since) {
+		Map<String, Double> out = new java.util.TreeMap<>();
+		this.jdbc.sql("SELECT agent, SUM(usd) AS usd FROM forja_spend WHERE at >= ? GROUP BY agent")
+			.param(since)
+			.query((rs, i) -> Map.entry(rs.getString("agent"), rs.getDouble("usd")))
+			.list()
+			.forEach(e -> out.put(e.getKey(), e.getValue()));
+		return out;
 	}
 
 	public int clear(String agent) {

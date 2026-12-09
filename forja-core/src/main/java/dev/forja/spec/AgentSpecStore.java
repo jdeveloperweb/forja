@@ -80,13 +80,29 @@ public class AgentSpecStore {
 
 	public AgentSpec save(AgentSpec spec) {
 		validate(spec);
+		String text = toYaml(spec);
 		try {
-			Files.writeString(file(spec.name()), toYaml(spec), StandardCharsets.UTF_8);
+			Files.writeString(file(spec.name()), text, StandardCharsets.UTF_8);
 		}
 		catch (IOException ex) {
 			throw new UncheckedIOException(ex);
 		}
+		for (java.util.function.BiConsumer<String, String> listener : this.listeners) {
+			try {
+				listener.accept(spec.name(), text);
+			}
+			catch (RuntimeException ex) {
+				// the file is saved: a listener failing (history, for one) must not undo it
+			}
+		}
 		return spec;
+	}
+
+	private final List<java.util.function.BiConsumer<String, String>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+	/** Called with the agent's name and YAML after each save (the version history listens). */
+	public void onSave(java.util.function.BiConsumer<String, String> listener) {
+		this.listeners.add(listener);
 	}
 
 	public void delete(String name) {

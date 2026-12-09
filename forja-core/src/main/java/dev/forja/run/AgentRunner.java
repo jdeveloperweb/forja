@@ -79,6 +79,7 @@ import dev.forja.reliability.ToolCallRepair;
 import dev.forja.reliability.ToolGuard;
 import dev.forja.spec.AgentSpec;
 import dev.forja.spec.AgentSpecStore;
+import dev.forja.spec.AgentVersions;
 import dev.forja.tool.ToolCatalog;
 import dev.forja.vision.VisionTools;
 
@@ -212,6 +213,23 @@ public class AgentRunner {
 		this.approvals = approvals;
 		this.sessions = sessions;
 		this.zone = zone;
+	}
+
+	private AgentVersions versions;
+
+	/** The version history: with it, clients get the published version of an agent. */
+	public void setVersions(AgentVersions versions) {
+		this.versions = versions;
+	}
+
+	/** The first moment of this month, where monthly budgets start counting. */
+	public long monthStart() {
+		return ZonedDateTime.now(this.zone).withDayOfMonth(1).toLocalDate().atStartOfDay(this.zone).toInstant().toEpochMilli();
+	}
+
+	/** What an agent's paid models cost this month. */
+	public double spentThisMonth(String agent) {
+		return this.runs.spentSince(agent, monthStart());
 	}
 
 	/** The embedding model used when an agent does not name one. */
@@ -486,6 +504,8 @@ public class AgentRunner {
 			try {
 				Agent<String, String> agent;
 				String sessionId = null;
+				AgentSpec spec = null;
+				List<String> ladder = List.of();
 				if (this.request.flow() != null) {
 					FlowSpec flow = AgentRunner.this.flows.find(this.request.flow())
 						.orElseThrow(() -> new IllegalArgumentException("No flow named '" + this.request.flow() + "'"));
@@ -496,102 +516,196 @@ public class AgentRunner {
 					agent = buildFlow(flow);
 				}
 				else {
-					AgentSpec spec = AgentRunner.this.specs.get(this.request.agent());
+					// clients (APIs, triggers) get the published version; the Studio and the Crivo the draft
+					AgentVersions.Version published = draftSource() || AgentRunner.this.versions == null ? null
+							: AgentRunner.this.versions.published(this.request.agent()).orElse(null);
+					spec = published != null ? AgentRunner.this.specs.parse(published.yaml())
+							: AgentRunner.this.specs.get(this.request.agent());
 					this.topAgent = spec.name();
-					emit("", "run.started", Map.of("runId", this.runId, "agent", spec.name(), "input",
-							this.request.text(), "images", this.request.images().size(), "session",
+					Map<String, Object> started = new LinkedHashMap<>(Map.of("runId", this.runId, "agent", spec.name(),
+							"input", this.request.text(), "images", this.request.images().size(), "session",
 							this.request.session() == null ? "" : this.request.session()));
+					if (published != null) {
+						started.put("version", published.version());
+					}
+					emit("", "run.started", started);
+					if (timeout == null && spec.options().timeoutSeconds() != null) {
+						timeout = Duration.ofSeconds(spec.options().timeoutSeconds());
+					}
 					model = chooseModel(spec);
+					checkBudget(spec, model);
 					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
 					this.mustUse = spec.options().mustUse() == null ? List.of() : spec.options().mustUse();
 					this.codeOnly = spec.options().codeOnly();
+					this.schema = spec.options().output();
 					this.toolsets = spec.tools();
 					this.answerLanguage = spec.answerLanguage(this.request.text());
 					if (this.request.session() != null) {
 						sessionId = sessionKey(spec.name(), this.request.session());
 					}
+					boolean pinned = this.request.modelOverride() != null && !this.request.modelOverride().isBlank();
+					String chosen = model;
+					ladder = pinned ? List.of() : spec.models().fallback().stream().filter(m -> !m.equals(chosen)).toList();
 				}
 
-				String input = this.request.text();
+				String firstInput = this.request.text();
 				if (!this.request.images().isEmpty()) {
-					input += "\n[attached: " + this.request.images().size() + " image(s)]";
+					firstInput += "\n[attached: " + this.request.images().size() + " image(s)]";
 				}
 				List<String> mustUse = this.mustUse;
-				for (int attempt = 1;; attempt++) {
-					this.holdText = this.codeOnly || (!mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk));
-					RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId,
-							attempt == 1 ? this.runId : this.runId + "-" + attempt);
-					try (AgentRun<String> run = agent.run(input, id)) {
-						AgentRunner.this.active.put(this.runId, run);
-						if (deadline == null && timeout != null) {
-							deadline = AgentRunner.this.timer.schedule(run::cancel, timeout.toMillis(),
-									TimeUnit.MILLISECONDS);
-						}
-						Source<AgentEvent> events = run.events();
-						while (events.receiveNext()) {
-							AgentEvent event = events.next();
-							if (event instanceof RunCompletedEvent completed) {
-								output = String.valueOf(completed.result().output());
-								status = "completed";
+				for (int rung = 0;; rung++) {
+					String input = firstInput;
+					for (int attempt = 1;; attempt++) {
+						this.holdText = this.codeOnly || this.schema != null
+								|| (!mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk));
+						RunIdentification id = new RunIdentification(sessionId == null ? this.runId : sessionId,
+								attempt == 1 && rung == 0 ? this.runId : this.runId + "-" + rung + "-" + attempt);
+						try (AgentRun<String> run = agent.run(input, id)) {
+							AgentRunner.this.active.put(this.runId, run);
+							if (deadline == null && timeout != null) {
+								deadline = AgentRunner.this.timer.schedule(() -> {
+									this.timedOut = true;
+									AgentRun<String> current = AgentRunner.this.active.get(this.runId);
+									if (current != null) {
+										current.cancel();
+									}
+								}, timeout.toMillis(), TimeUnit.MILLISECONDS);
 							}
-							else if (event instanceof RunFailedEvent failed) {
-								error = message(failed.error());
+							Source<AgentEvent> events = run.events();
+							while (events.receiveNext()) {
+								AgentEvent event = events.next();
+								if (event instanceof RunCompletedEvent completed) {
+									output = String.valueOf(completed.result().output());
+									status = "completed";
+								}
+								else if (event instanceof RunFailedEvent failed) {
+									error = message(failed.error());
+								}
+								else {
+									translate(event);
+								}
+							}
+						}
+						if (this.timedOut) {
+							status = "failed";
+							error = "Stopped after " + timeout.toSeconds() + " s: the agent's time limit (options.timeoutSeconds).";
+							break;
+						}
+						if ("completed".equals(status) && !mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk)) {
+							// the answer only counts once the required tool ran and its last call passed
+							String tools = String.join(" or ", mustUse);
+							boolean never = this.mustUseOk == null;
+							String dropped;
+							synchronized (this.held) {
+								dropped = this.held.stream().map(Map.Entry::getValue).collect(java.util.stream.Collectors.joining());
+								this.held.clear();
+							}
+							if (dropped.isBlank() && output != null) {
+								dropped = output;
+							}
+							// small models often write the code as the answer instead of calling the tool:
+							// Forja runs that code itself, and a passing run lets the answer through
+							if (never && runWrittenCode(dropped)) {
+								synchronized (this.held) {
+									this.held.clear();
+									this.held.add(Map.entry("", dropped));
+								}
+								output = dropped;
 							}
 							else {
-								translate(event);
+								never = this.mustUseOk == null;
+								output = null;
+								status = "failed";
+								if (attempt >= MUST_USE_ATTEMPTS) {
+									error = never
+											? "Answered " + attempt + " times without calling " + tools + ": the answer was not accepted."
+											: "The last " + tools + " call still failed after " + attempt + " tries: the answer was not accepted.";
+									break;
+								}
+								synchronized (this) {
+									this.repairs++;
+								}
+								// what was dropped goes in the x-ray, so you can see why the answer did not count
+								emit("", "repair", Map.of("kind", "must-use", "detail", never
+										? "answered without calling " + tools + ": asked again"
+										: "last " + tools + " call failed: asked to fix it and run again", "dropped",
+										clip(dropped.strip(), 600)));
+								input = this.request.text() + "\n\n" + (never
+										? "[Forja] Your last answer did not call " + tools
+												+ ". Your next reply must be a call to " + tools + ", not text: call it now, then answer only from its real result."
+										: (this.autoRan ? "[Forja] You answered with code without calling " + tools + ", so Forja ran it and it failed:\n"
+												: "[Forja] Your last " + tools + " call failed:\n") + clip(this.mustUseFeedback, 800)
+												+ "\nFix it, call " + tools + " again with the fixed version, and answer only after"
+												+ " it passes, showing exactly what passed.")
+										+ (this.answerLanguage == null ? "" : " Answer in " + this.answerLanguage + ".");
+								status = "failed";
+								continue;
 							}
 						}
-					}
-					if ("completed".equals(status) && !mustUse.isEmpty() && !Boolean.TRUE.equals(this.mustUseOk)) {
-						// the answer only counts once the required tool ran and its last call passed
-						String tools = String.join(" or ", mustUse);
-						boolean never = this.mustUseOk == null;
-						String dropped;
-						synchronized (this.held) {
-							dropped = this.held.stream().map(Map.Entry::getValue).collect(java.util.stream.Collectors.joining());
-							this.held.clear();
-						}
-						if (dropped.isBlank() && output != null) {
-							dropped = output;
-						}
-						// small models often write the code as the answer instead of calling the tool:
-						// Forja runs that code itself, and a passing run lets the answer through
-						if (never && runWrittenCode(dropped)) {
+						if ("completed".equals(status) && this.schema != null) {
+							// options.output: the answer is JSON that matches the schema, or it is asked again
+							String said;
 							synchronized (this.held) {
+								said = this.held.stream().map(Map.Entry::getValue).collect(java.util.stream.Collectors.joining());
 								this.held.clear();
-								this.held.add(Map.entry("", dropped));
 							}
-							output = dropped;
-							break;
+							if (said.isBlank() && output != null) {
+								said = output;
+							}
+							tools.jackson.databind.JsonNode json = JsonAnswer.find(said);
+							List<String> problems = json == null ? List.of("the answer holds no JSON object or array")
+									: JsonAnswer.check(json, this.schema);
+							if (problems.isEmpty()) {
+								output = JsonAnswer.write(json);
+								this.held.add(Map.entry("", output));
+							}
+							else {
+								output = null;
+								status = "failed";
+								if (attempt >= MUST_USE_ATTEMPTS) {
+									error = "The answer did not match its JSON schema after " + attempt + " tries: "
+											+ String.join("; ", problems.subList(0, Math.min(3, problems.size())));
+									break;
+								}
+								synchronized (this) {
+									this.repairs++;
+								}
+								emit("", "repair", Map.of("kind", "schema", "detail",
+										"answer did not match the JSON schema: asked again", "dropped",
+										clip(said.strip(), 600), "problems", problems));
+								input = this.request.text() + "\n\n[Forja] Your answer must be only JSON that matches this JSON Schema:\n"
+										+ JsonAnswer.schemaText(this.schema) + "\nWhat was wrong: " + String.join("; ", problems)
+										+ ". Reply with the corrected JSON only, no other text.";
+								continue;
+							}
 						}
-						never = this.mustUseOk == null;
-						output = null;
-						status = "failed";
-						if (attempt >= MUST_USE_ATTEMPTS) {
-							error = never
-									? "Answered " + attempt + " times without calling " + tools + ": the answer was not accepted."
-									: "The last " + tools + " call still failed after " + attempt + " tries: the answer was not accepted.";
-							break;
-						}
-						synchronized (this) {
-							this.repairs++;
-						}
-						// what was dropped goes in the x-ray, so you can see why the answer did not count
-						emit("", "repair", Map.of("kind", "must-use", "detail", never
-								? "answered without calling " + tools + ": asked again"
-								: "last " + tools + " call failed: asked to fix it and run again", "dropped",
-								clip(dropped.strip(), 600)));
-						input = this.request.text() + "\n\n" + (never
-								? "[Forja] Your last answer did not call " + tools
-										+ ". Your next reply must be a call to " + tools + ", not text: call it now, then answer only from its real result."
-								: (this.autoRan ? "[Forja] You answered with code without calling " + tools + ", so Forja ran it and it failed:\n"
-										: "[Forja] Your last " + tools + " call failed:\n") + clip(this.mustUseFeedback, 800)
-										+ "\nFix it, call " + tools + " again with the fixed version, and answer only after"
-										+ " it passes, showing exactly what passed.")
-								+ (this.answerLanguage == null ? "" : " Answer in " + this.answerLanguage + ".");
-						continue;
+						break;
 					}
-					break;
+					if ("completed".equals(status) || this.timedOut || rung >= ladder.size()) {
+						break;
+					}
+					// the model ladder: the run failed on this model, so it goes again one rung up
+					String from = model;
+					model = ladder.get(rung);
+					try {
+						checkBudget(spec, model);
+					}
+					catch (IllegalStateException ex) {
+						error = error + " (" + ex.getMessage() + ")";
+						break;
+					}
+					emit("", "model.escalated", Map.of("from", from, "to", model, "reason", error == null ? "" : clip(error, 300)));
+					synchronized (this) {
+						this.repairs++;
+					}
+					this.mustUseOk = null;
+					this.mustUseFeedback = "";
+					this.autoRan = false;
+					this.held.clear();
+					status = "failed";
+					error = null;
+					output = null;
+					agent = buildAgent(spec, model, 0, new HashSet<>(), true);
 				}
 				if (this.codeOnly && "completed".equals(status) && output != null) {
 					output = CodeAnswer.of(output);
@@ -652,6 +766,9 @@ public class AgentRunner {
 						.toList();
 				}
 				AgentRunner.this.runs.save(record, kept);
+				if (this.costUsd > 0 && this.request.agent() != null) {
+					AgentRunner.this.runs.recordSpend(this.runId, this.request.agent(), this.costUsd, this.t0);
+				}
 			}
 			catch (RuntimeException ex) {
 				// the answer matters more than its bookkeeping
@@ -960,6 +1077,31 @@ public class AgentRunner {
 				// the verdict is at the end (wrong checks, the error): keep the end when it is long
 				this.mustUseFeedback = plain.length() > 800 ? "…" + plain.substring(plain.length() - 800) : plain;
 				this.holdText = true;
+			}
+		}
+
+		/** options.output: the JSON Schema the answer must match, or null. */
+		private Map<String, Object> schema;
+
+		/** The agent's time limit ran out: the run was stopped, not cancelled by someone. */
+		private volatile boolean timedOut;
+
+		/** The Studio and the Crivo work on the draft; everyone else gets the published version. */
+		private boolean draftSource() {
+			String source = this.request.source();
+			return source == null || source.equals("studio") || source.equals("crivo");
+		}
+
+		/** Refuses a paid model once the agent spent its monthly budget. */
+		private void checkBudget(AgentSpec spec, String model) {
+			Double budget = spec.options().monthlyBudgetUsd();
+			if (budget == null || !AgentRunner.this.models.isRemote(model)) {
+				return;
+			}
+			double spent = AgentRunner.this.runs.spentSince(spec.name(), monthStart());
+			if (spent >= budget) {
+				throw new IllegalStateException(String.format(Locale.ROOT,
+						"Monthly budget reached: US$ %.2f of US$ %.2f spent on paid models this month (options.monthlyBudgetUsd)", spent, budget));
 			}
 		}
 

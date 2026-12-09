@@ -156,6 +156,7 @@ public class StudioApi {
 		out.put("webSearch", this.props.searxngUrl() != null && !this.props.searxngUrl().isBlank());
 		out.put("access", Map.of("password", !this.env.getProperty("forja.password", "").isBlank(), "apiKey",
 				!this.env.getProperty("forja.api-key", "").isBlank(), "publicUrl", this.env.getProperty("forja.public-url", "")));
+		out.put("demo", "true".equals(this.env.getProperty("forja.demo", "")));
 		return out;
 	}
 
@@ -219,6 +220,16 @@ public class StudioApi {
 				}, java.time.Duration.ofMinutes(5));
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("answer", result.output() == null ? "" : result.output());
+		// an agent with options.output answers JSON that matched its schema: give it parsed too
+		if (result.completed() && this.agents.find(name).map(a -> a.options().output() != null).orElse(false)) {
+			var json = dev.forja.run.JsonAnswer.find(result.output());
+			if (json != null) {
+				out.put("data", json);
+			}
+		}
+		if (!result.completed() && result.record().error() != null) {
+			out.put("error", result.record().error());
+		}
 		out.put("status", result.record().status());
 		out.put("runId", result.record().id());
 		out.put("ms", result.record().durationMs());

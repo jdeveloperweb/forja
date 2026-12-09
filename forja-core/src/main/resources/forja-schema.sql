@@ -86,3 +86,21 @@ CREATE TABLE IF NOT EXISTS forja_kv (
 	updated_at INTEGER NOT NULL,
 	PRIMARY KEY (ns, key)
 );
+
+CREATE TABLE IF NOT EXISTS forja_spend (
+	run_id TEXT PRIMARY KEY,
+	agent TEXT NOT NULL,
+	usd REAL NOT NULL,
+	at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS forja_spend_agent ON forja_spend(agent, at);
+
+CREATE TABLE IF NOT EXISTS forja_agent_versions (
+	agent TEXT NOT NULL,
+	version INTEGER NOT NULL,
+	yaml TEXT NOT NULL,
+	saved_at INTEGER NOT NULL,
+	note TEXT,
+	published INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (agent, version)
+);

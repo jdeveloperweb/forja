@@ -78,19 +78,40 @@ public class OllamaModels {
 	 * AI Agent, so the model only proposes tool calls.
 	 */
 	public ChatModel chat(String model, double temperature, int contextWindow) {
+		// the model's profile wins on the window and keep-alive: one size per model, no reloads
+		ModelProfiles.Profile profile = this.profiles == null ? null : this.profiles.find(model).orElse(null);
+		if (profile != null && profile.temperature() != null && temperature == DEFAULT_TEMPERATURE) {
+			temperature = profile.temperature();
+		}
 		if (isRemote(model)) {
 			return this.providers.chat(model, temperature);
 		}
-		String key = model + "|" + temperature + "|" + contextWindow;
+		int ctx = profile != null && profile.contextWindow() != null ? profile.contextWindow() : contextWindow;
+		String keep = profile != null && profile.keepAlive() != null ? profile.keepAlive() : this.keepAlive;
+		double temp = temperature;
+		String key = model + "|" + temp + "|" + ctx + "|" + keep;
 		return this.chatModels.computeIfAbsent(key, k -> OllamaChatModel.builder()
 			.ollamaApi(this.api)
 			.options(OllamaChatOptions.builder()
 				.model(model)
-				.temperature(temperature)
-				.numCtx(contextWindow)
-				.keepAlive(this.keepAlive)
+				.temperature(temp)
+				.numCtx(ctx)
+				.keepAlive(keep)
 				.build())
 			.build());
+	}
+
+	/** The temperature agents get when they do not set one: a model profile may replace it. */
+	public static final double DEFAULT_TEMPERATURE = 0.2;
+
+	private ModelProfiles profiles;
+
+	public void setProfiles(ModelProfiles profiles) {
+		this.profiles = profiles;
+	}
+
+	public ModelProfiles profiles() {
+		return this.profiles;
 	}
 
 	public EmbeddingModel embedding(String model) {

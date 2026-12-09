@@ -159,7 +159,12 @@ final class Bundle {
 	 * every file is valid, so an import is all or nothing. Files that are the same are left alone.
 	 */
 	List<Item> importZip(byte[] zip, boolean apply) {
-		Map<String, String> files = read(zip);
+		return importZip(zip, apply, null);
+	}
+
+	/** The same, reading only the files under {@code prefix} (a folder inside the zip, e.g. a repository's examples/x/). */
+	List<Item> importZip(byte[] zip, boolean apply, String prefix) {
+		Map<String, String> files = read(zip, prefix);
 		List<Item> items = new ArrayList<>();
 		for (Map.Entry<String, String> f : files.entrySet()) {
 			items.add(check(f.getKey(), f.getValue()));
@@ -179,7 +184,7 @@ final class Bundle {
 		return items;
 	}
 
-	private Map<String, String> read(byte[] zip) {
+	private Map<String, String> read(byte[] zip, String prefix) {
 		if (zip == null || zip.length == 0) {
 			throw new IllegalArgumentException("The file is empty");
 		}
@@ -193,8 +198,11 @@ final class Bundle {
 					continue;
 				}
 				String name = e.getName().replace('\\', '/');
-				// a zip made by hand often has everything inside one folder: look past it
-				name = name.replaceFirst("^[^/]+/(?=(agents|flows|tools|crivo)/|forja-bundle\\.json$)", "");
+				if (prefix != null && !prefix.isBlank() && !name.startsWith(prefix)) {
+					continue;
+				}
+				// a zip made by hand, or a whole repository, has the folders deeper down: look past them
+				name = name.replaceFirst("^(?:.*/)?(?=(agents|flows|tools|crivo)/[^/]+$|forja-bundle\\.json$)", "");
 				if (name.equals(MANIFEST)) {
 					sawManifest = true;
 					continue;

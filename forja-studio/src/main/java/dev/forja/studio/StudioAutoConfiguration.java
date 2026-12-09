@@ -24,7 +24,7 @@ import dev.forja.config.ForjaAutoConfiguration;
  */
 @AutoConfiguration(after = ForjaAutoConfiguration.class)
 @ConditionalOnProperty(name = "forja.studio.enabled", havingValue = "true", matchIfMissing = true)
-@Import({ StudioApi.class, KitApi.class, ScriptApi.class, OpenAiCompatApi.class, AnthropicCompatApi.class })
+@Import({ StudioApi.class, KitApi.class, ScriptApi.class, OpenAiCompatApi.class, AnthropicCompatApi.class, OpsApi.class })
 public class StudioAutoConfiguration {
 
 	private static final Log log = LogFactory.getLog(StudioAutoConfiguration.class);
@@ -47,6 +47,18 @@ public class StudioAutoConfiguration {
 			@Value("${forja.api-key:}") String apiKey) {
 		FilterRegistrationBean<StudioGuard> bean = new FilterRegistrationBean<>(new StudioGuard(password, apiKey));
 		bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
+		return bean;
+	}
+
+	/**
+	 * {@code forja.demo=true}: a public demo anyone can look around in. Everything can be read,
+	 * nothing can be changed or run, so a demo never fills the model queue.
+	 */
+	@Bean
+	@ConditionalOnProperty(name = "forja.demo", havingValue = "true")
+	FilterRegistrationBean<DemoGuard> forjaDemoGuard() {
+		FilterRegistrationBean<DemoGuard> bean = new FilterRegistrationBean<>(new DemoGuard());
+		bean.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
 		return bean;
 	}
 

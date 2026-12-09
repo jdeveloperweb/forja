@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -164,6 +165,36 @@ public class Crivo {
 				return row;
 			})
 			.list();
+	}
+
+	/** The share of cases a model must pass to be recommended. */
+	public static final double RECOMMEND_PASS = 0.8;
+
+	/**
+	 * The smallest model that passes the agent's cases (at least {@link #RECOMMEND_PASS} of
+	 * them on its latest Crivo run): local models by size first, paid ones last. Empty when no
+	 * model passed, or the Crivo never ran.
+	 */
+	public Optional<Map<String, Object>> recommend(String agent) {
+		List<Map<String, Object>> board = leaderboard(agent);
+		Map<String, Long> sizes = new java.util.HashMap<>();
+		try {
+			this.models.list().forEach(m -> sizes.put(m.name(), m.provider() == null ? m.size() : Long.MAX_VALUE));
+		}
+		catch (RuntimeException ex) {
+			// without Ollama, the order of the board stands
+		}
+		return board.stream()
+			.filter(r -> ((Number) r.get("cases")).intValue() > 0
+					&& ((Number) r.get("passed")).doubleValue() / ((Number) r.get("cases")).intValue() >= RECOMMEND_PASS)
+			.min(java.util.Comparator.<Map<String, Object>>comparingLong(r -> sizes.getOrDefault(String.valueOf(r.get("model")), Long.MAX_VALUE - 1))
+				.thenComparingLong(r -> ((Number) r.get("avgMs")).longValue()))
+			.map(r -> {
+				Map<String, Object> out = new LinkedHashMap<>(r);
+				out.put("passRate", Math.round(((Number) r.get("passed")).doubleValue() * 100 / ((Number) r.get("cases")).intValue()));
+				out.put("compared", board.size());
+				return out;
+			});
 	}
 
 	public List<Map<String, Object>> cases(String agent, String model) {

@@ -20,7 +20,10 @@ import dev.forja.flow.FlowStore;
 import dev.forja.knowledge.KnowledgeStore;
 import dev.forja.mcp.McpConnections;
 import dev.forja.memory.MemoryStore;
+import dev.forja.model.ModelProfiles;
 import dev.forja.model.OllamaModels;
+import dev.forja.spec.AgentVersions;
+import dev.forja.trigger.Triggers;
 import dev.forja.model.Providers;
 import dev.forja.secret.Secrets;
 import dev.forja.tool.http.HttpToolStore;
@@ -86,10 +89,28 @@ public class ForjaAutoConfiguration {
 	}
 
 	@Bean
-	OllamaModels ollamaModels(ForjaProperties props, Providers providers) {
+	OllamaModels ollamaModels(ForjaProperties props, Providers providers, ModelProfiles profiles) {
 		OllamaModels models = new OllamaModels(props.ollamaUrl(), props.keepAlive());
 		models.setProviders(providers);
+		models.setProfiles(profiles);
 		return models;
+	}
+
+	@Bean
+	ModelProfiles modelProfiles(ForjaDatabase db) {
+		return new ModelProfiles(db.jdbc());
+	}
+
+	@Bean
+	AgentVersions agentVersions(ForjaDatabase db, AgentSpecStore specs) {
+		AgentVersions versions = new AgentVersions(db.jdbc(), specs);
+		specs.onSave(versions::record);
+		return versions;
+	}
+
+	@Bean(destroyMethod = "close")
+	Triggers forjaTriggers(ForjaProperties props, AgentRunner runner) {
+		return new Triggers(Path.of(props.triggersDir()), runner);
 	}
 
 	@Bean
@@ -161,10 +182,12 @@ public class ForjaAutoConfiguration {
 	@Bean
 	AgentRunner agentRunner(ForjaProperties props, AgentSpecStore specs, FlowStore flows, OllamaModels models, ToolCatalog catalog,
 			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
-			Confirmations confirmations, Approvals approvals, SessionService sessions, ZoneId forjaZone) {
+			Confirmations confirmations, Approvals approvals, SessionService sessions, ZoneId forjaZone,
+			AgentVersions versions) {
 		AgentRunner runner = new AgentRunner(specs, flows, models, catalog, mcp, memory, knowledge, runs,
 				confirmations, approvals, sessions, forjaZone);
 		runner.setEmbeddingModel(props.embeddingModel());
+		runner.setVersions(versions);
 		return runner;
 	}
 

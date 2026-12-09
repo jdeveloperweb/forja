@@ -40,13 +40,15 @@ class StudioGuard extends OncePerRequestFilter {
 	/** The routes made for other systems: they take a client key, not only the password. */
 	static boolean forClients(String uri) {
 		return uri.matches("/forja/api/agents/[^/]+/ask") || uri.startsWith("/forja/api/tools/call/")
+				|| uri.equals("/forja/api/metrics/prometheus")
 				|| uri.equals("/forja/api/confirmations") || uri.matches("/forja/api/confirmations/[^/]+");
 	}
 
 	@Override
 	protected boolean shouldNotFilter(HttpServletRequest request) {
 		String uri = request.getRequestURI().substring(request.getContextPath().length());
-		return uri.startsWith("/forja/v1/") || uri.startsWith("/forja/anthropic/v1/");
+		// webhooks check their own token
+		return uri.startsWith("/forja/v1/") || uri.startsWith("/forja/anthropic/v1/") || uri.startsWith("/forja/hooks/");
 	}
 
 	@Override

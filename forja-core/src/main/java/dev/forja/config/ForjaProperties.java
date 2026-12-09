@@ -17,11 +17,12 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param searchLanguage the language of web results
  * @param embeddingModel the embedding model for memory and knowledge, when an agent does
  * not name one (without any, search falls back to matching words)
+ * @param triggersDir folder of the triggers (schedules and webhooks that start runs)
  */
 @ConfigurationProperties("forja")
 public record ForjaProperties(String ollamaUrl, String keepAlive, String agentsDir, String flowsDir, String toolsDir, String crivoDir,
 		String dataDir,
-		String zone, String searxngUrl, String searchLanguage, String embeddingModel) {
+		String zone, String searxngUrl, String searchLanguage, String embeddingModel, String triggersDir) {
 
 	public ForjaProperties {
 		ollamaUrl = blank(ollamaUrl) ? "http://localhost:11434" : ollamaUrl;
@@ -32,6 +33,7 @@ public record ForjaProperties(String ollamaUrl, String keepAlive, String agentsD
 		crivoDir = blank(crivoDir) ? "crivo" : crivoDir;
 		dataDir = blank(dataDir) ? "data" : dataDir;
 		searchLanguage = blank(searchLanguage) ? "en" : searchLanguage;
+		triggersDir = blank(triggersDir) ? "triggers" : triggersDir;
 	}
 
 	private static boolean blank(String s) {
