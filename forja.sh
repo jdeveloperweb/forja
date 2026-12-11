@@ -12,6 +12,8 @@
 #   ./forja.sh logs          acompanha os logs
 #   ./forja.sh pull qwen2.5:14b   baixa mais um modelo
 #   ./forja.sh password      troca a senha
+#   ./forja.sh user add ana --admin   cria um usuário (--papel editor|aprovador|leitor); mostra a senha temporária
+#   ./forja.sh user reset ana [--admin]   senha temporária nova (com --admin, volta a ser admin) · user list
 #   ./forja.sh crivo coder   roda os testes (evals) do agente; sai com erro se não passar
 #   ./forja.sh export        baixa um zip com todos os agentes, fluxos, ferramentas e casos do Crivo
 #   ./forja.sh import forja.zip   mostra o que muda e, com --yes, importa (sem --yes só mostra)
@@ -273,6 +275,66 @@ cmd_add() {
   bundle_report "$out" "$code" "$apply" "./forja.sh add $link --yes"
 }
 
+# Quem entra no Studio: cria, redefine e lista usuários. Fala com o Studio no ar usando a senha
+# mestra do .env (FORJA_PASSWORD), que sempre entra como admin.
+cmd_user() {
+  local sub=${1:-list}; [ $# -gt 0 ] && shift
+  local base pw; base=$(base_url); pw=$(env_get FORJA_PASSWORD)
+  local auth=(); [ -n "$pw" ] && auth=(-u "forja:$pw")
+  user_call() { # método caminho [json]
+    local out code; out=$(mktemp)
+    code=$(curl -sS -o "$out" -w '%{http_code}' ${auth[@]+"${auth[@]}"} -X "$1" -H 'Content-Type: application/json' \
+      ${3:+--data-binary "$3"} "$base/forja/api$2") || { rm -f "$out"; die "O Studio não respondeu em $base (ele está no ar? ./forja.sh status)"; }
+    USER_OUT=$(cat "$out"); rm -f "$out"
+    case "$code" in
+      2??) ;;
+      401) die "O Studio pede login e não há senha mestra no .env: defina uma com ./forja.sh password e rode de novo." ;;
+      *) die "O Studio recusou (HTTP $code): $(printf '%s' "$USER_OUT" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p')" ;;
+    esac
+  }
+  show_password() {
+    local p; p=$(printf '%s' "$USER_OUT" | sed -n 's/.*"password":"\([^"]*\)".*/\1/p')
+    [ -n "$p" ] && echo "  Senha temporária: ${B}$p${N}  ${D}(aparece só agora; no 1º acesso a pessoa escolhe a dela)${N}"
+  }
+  local name role=""
+  case "$sub" in
+    add|reset)
+      [ $# -gt 0 ] || die "Diga o nome: ./forja.sh user $sub <nome> [--admin]"
+      name=$1; shift
+      case "$name" in *[!A-Za-z0-9._@-]*|?) die "Nome inválido: use letras, números, ponto, hífen, _ ou @ (2 a 60)" ;; esac
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --admin) role=admin ;;
+          --papel|--role) shift; role=${1:-} ;;
+          *) die "Opção desconhecida: $1" ;;
+        esac
+        shift
+      done
+      case "$role" in ""|admin|editor|aprovador|approver|leitor|viewer) ;; *) die "Papel desconhecido: $role (admin, editor, aprovador, leitor)" ;; esac
+      if [ "$sub" = add ]; then
+        user_call POST /users "{\"name\":\"$name\",\"role\":\"${role:-editor}\"}"
+        ok "Usuário ${B}$name${N} criado (${role:-editor})."
+      else
+        [ -n "$role" ] && user_call PUT "/users/$name" "{\"role\":\"$role\",\"active\":true}"
+        user_call POST "/users/$name/reset"
+        ok "Senha de ${B}$name${N} redefinida${role:+ (agora $role)}."
+      fi
+      show_password ;;
+    list)
+      user_call GET /users
+      if command -v python3 >/dev/null 2>&1; then
+        printf '%s' "$USER_OUT" | python3 -c '
+import json, sys
+for u in json.load(sys.stdin):
+    print("  %-24s %-9s %s" % (u["name"], u["role"], "ativo" if u["active"] else "desativado"))
+' || printf '%s\n' "$USER_OUT"
+      else
+        printf '%s\n' "$USER_OUT"
+      fi ;;
+    *) die "Use: ./forja.sh user add <nome> [--admin|--papel editor] · user reset <nome> [--admin] · user list" ;;
+  esac
+}
+
 bundle_report() {
   local out=$1 code=$2 apply=$3 again=$4
   if command -v python3 >/dev/null 2>&1; then
@@ -318,5 +380,6 @@ case "${1:-help}" in
   export) shift; cmd_export "$@" ;;
   import) shift; cmd_import "$@" ;;
   add) shift; cmd_add "$@" ;;
-  *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  user|users) shift; cmd_user "$@" ;;
+  *) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

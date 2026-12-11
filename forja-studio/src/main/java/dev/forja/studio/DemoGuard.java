@@ -28,7 +28,8 @@ class DemoGuard extends OncePerRequestFilter {
 		String method = request.getMethod();
 		String uri = request.getRequestURI().substring(request.getContextPath().length());
 		// the YAML preview only shows what an edit would look like: nothing is saved
-		boolean preview = uri.equals("/forja/api/agents/preview") || uri.equals("/forja/api/agents/parse");
+		boolean preview = uri.equals("/forja/api/agents/preview") || uri.equals("/forja/api/agents/parse")
+				|| uri.startsWith("/forja/api/auth/"); // signing in and out changes no agent
 		if (method.equals("GET") || method.equals("HEAD") || method.equals("OPTIONS") || preview) {
 			chain.doFilter(request, response);
 			return;

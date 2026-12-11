@@ -277,7 +277,7 @@ export async function scriptView(name) {
 	const aiBox = h("div", {},
 		h("div", { class: "try-head" }, h("b", {}, "Write it with AI"), h("span", { class: "muted small" }, "say what it does: the model writes the file, you try it")),
 		want,
-		h("div", { class: "row", style: { marginTop: "8px" } }, pick, h("button", { class: "btn", onclick: () => draft(false) }, icon("spark"), "Write"), h("button", { class: "btn ghost", onclick: () => draft(true) }, "Fix")),
+		h("div", { class: "row", style: { marginTop: "8px" } }, pick, h("button", { need: "editor", class: "btn", onclick: () => draft(false) }, icon("spark"), "Write"), h("button", { class: "btn ghost", onclick: () => draft(true) }, "Fix")),
 		drafting);
 
 	// ---------- give it to an agent ----------
@@ -344,8 +344,8 @@ export async function scriptView(name) {
 			h("a", { class: "btn ghost", href: "#/tools" }, "←"),
 			h("div", { class: "grow" }, h("div", { class: "eyebrow" }, "Tool · TypeScript"), h("div", { class: "row" }, h("h1", { style: { margin: 0 } }, isNew ? "New tool" : original), nameInput)),
 			status,
-			original ? h("button", { class: "btn danger ghost", onclick: del, title: "Delete" }, icon("trash")) : null,
-			h("button", { class: "btn primary", onclick: save, title: "Ctrl+S" }, icon("save"), "Save")),
+			original ? h("button", { need: "editor", class: "btn danger ghost", onclick: del, title: "Delete" }, icon("trash")) : null,
+			h("button", { need: "editor", class: "btn primary", onclick: save, title: "Ctrl+S" }, icon("save"), "Save")),
 		h("div", {}, h("div", { class: "eyebrow", style: { marginBottom: "8px" } }, "Start from"), templates),
 		h("div", { class: "tool-grid" },
 			h("div", { class: "card editor-card" },

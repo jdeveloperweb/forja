@@ -170,13 +170,13 @@ export async function agentView(name, params) {
 		onRemove: (id) => remove(id),
 	});
 
-	const saveBtn = h("button", { class: "btn primary", onclick: save }, icon("save"), "Save");
+	const saveBtn = h("button", { need: "editor", class: "btn primary", onclick: save }, icon("save"), "Save");
 	const el = h("div", { class: "builder" },
 		h("div", { class: "builder-top" },
 			h("a", { class: "btn ghost", href: "#/agents", title: "Back to the agents" }, "←"),
 			swatch("agent"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Agent"), titleEl), dirtyEl, stepsEl,
 			h("div", { style: { flex: 1 } }),
-			original ? h("button", { class: "btn danger ghost", onclick: del }, icon("trash")) : null,
+			original ? h("button", { need: "editor", class: "btn danger ghost", onclick: del }, icon("trash")) : null,
 			h("button", { class: "btn", onclick: async () => { if (dirty) await save(); location.hash = `#/play/agent/${encodeURIComponent(spec.name)}`; } }, icon("play"), "Test"),
 			saveBtn),
 		palette, canvas.el, inspector);
@@ -412,8 +412,8 @@ export async function agentView(name, params) {
 		const list = h("div", { class: "versions" });
 		const view = h("div");
 		body.append(h("div", { class: "row", style: { gap: "8px", margin: "10px 0" } },
-			h("button", { class: "btn primary", onclick: () => publish(null) }, icon("approve"), "Publish the draft"),
-			h("button", { class: "btn ghost", onclick: unpublish }, "Unpublish")), list, view);
+			h("button", { need: "admin", class: "btn primary", onclick: () => publish(null) }, icon("approve"), "Publish the draft"),
+			h("button", { need: "admin", class: "btn ghost", onclick: unpublish }, "Unpublish")), list, view);
 		let versions = [];
 		try { versions = await api.get(`/agents/${enc}/versions`); }
 		catch (e) { list.append(h("p", { class: "muted" }, e.message)); return; }
@@ -427,8 +427,8 @@ export async function agentView(name, params) {
 				v.note ? h("small", {}, v.note) : null,
 				h("span", { style: { flex: 1 } }),
 				h("button", { class: "btn ghost small", onclick: () => show(v.version) }, "Changes"),
-				v.published ? null : h("button", { class: "btn ghost small", onclick: () => publish(v.version) }, "Publish"),
-				v.version === latest ? null : h("button", { class: "btn ghost small", onclick: () => restore(v.version) }, "Restore")));
+				v.published ? null : h("button", { need: "admin", class: "btn ghost small", onclick: () => publish(v.version) }, "Publish"),
+				v.version === latest ? null : h("button", { need: "editor", class: "btn ghost small", onclick: () => restore(v.version) }, "Restore")));
 		}
 		async function show(n) {
 			const cur = await api.get(`/agents/${enc}/versions/${n}`);

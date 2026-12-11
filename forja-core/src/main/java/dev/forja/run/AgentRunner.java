@@ -301,6 +301,16 @@ public class AgentRunner {
 		return this.approvals.answer(approvalId, approved, comment);
 	}
 
+	/** The step a flow is waiting at for this approval; empty when it is not waiting any more. */
+	public String approvalLabel(String approvalId) {
+		return this.approvals.label(approvalId);
+	}
+
+	/** Answers the human step of a flow, saying who answered (it goes in the trace). */
+	public boolean approve(String approvalId, boolean approved, String comment, String by) {
+		return this.approvals.answer(approvalId, approved, comment, by);
+	}
+
 	public void forget(String agent, String session) {
 		try {
 			this.sessions.delete(sessionKey(agent, session));
@@ -902,13 +912,14 @@ public class AgentRunner {
 				.inputType(String.class)
 				.outputType(String.class)
 				.action((String previous, ExecutionContext ctx) -> {
-					String id = AgentRunner.this.approvals.open();
+					String id = AgentRunner.this.approvals.open(step.id());
 					emit(ctx.getPath(), "approve.required", Map.of("id", id, "step", step.id(), "question",
 							step.question() == null ? "Continue?" : step.question(), "content", previous));
 					// the person may leave and come back much later: the run waits for them
 					Approvals.Answer answer = AgentRunner.this.approvals.await(id, APPROVAL_WAIT);
 					emit(ctx.getPath(), "approve.answered",
-							Map.of("step", step.id(), "approved", answer.approved(), "comment", answer.comment()));
+							Map.of("step", step.id(), "approved", answer.approved(), "comment", answer.comment(), "by",
+									answer.by(), "at", answer.at()));
 					if (!answer.approved()) {
 						throw new IllegalStateException("Stopped at '" + step.id() + "': "
 								+ (answer.comment().isBlank() ? "not approved" : answer.comment()));
