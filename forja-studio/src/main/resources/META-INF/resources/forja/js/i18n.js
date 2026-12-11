@@ -844,6 +844,29 @@ const PT = {
 	"required tool": "ferramenta exigida", "fixes": "consertos", "the only one that passed": "o único que passou",
 	"fastest": "mais rápido", "cheapest": "mais barato", "None passed.": "Nenhum passou.",
 	"Pick 2 or 3 models to compare": "Escolha 2 ou 3 modelos para comparar", "Stopped before its turn.": "Parado antes da vez dele.",
+	// --- refazer do passo ---
+	"Redo from a step": "Refazer a partir de um passo",
+	"Pick a model or tool call and go on from there with another model, other instructions or another tool result. Nothing before that step runs again.": "Escolha uma chamada de modelo ou de ferramenta e siga dali com outro modelo, outras instruções ou outro resultado de ferramenta. Nada antes desse passo roda de novo.",
+	"Compare with the original": "Comparar com a original", "Compare": "Comparar",
+	"instructions edited": "instruções editadas", "nothing changed: same model, same instructions": "nada mudou: mesmo modelo, mesmas instruções",
+	"Pick where to start again. The conversation up to there is rebuilt from what was recorded: the user's message, the model's calls and the tools' results. No tool runs again.": "Escolha de onde recomeçar. A conversa até ali é refeita com o que foi gravado: a mensagem do usuário, as chamadas do modelo e os resultados das ferramentas. Nenhuma ferramenta roda de novo.",
+	"Everything before this call is handed to the model as it was recorded. This tool's result goes to the model (edit it to ask: what if it had returned this?), and the model goes on from there.": "Tudo antes desta chamada vai para o modelo como foi gravado. O resultado desta ferramenta vai para o modelo (edite para perguntar: e se ela tivesse devolvido isto?), e o modelo segue dali.",
+	"Everything before this call is handed to the model as it was recorded, and this model call is made again.": "Tudo antes desta chamada vai para o modelo como foi gravado, e esta chamada ao modelo é feita de novo.",
+	"Typed by hand, nothing runs: not even a tool that needs approval.": "Digitado à mão, nada roda: nem uma ferramenta que pede aprovação.",
+	"Instructions (the draft, as the Studio uses)": "Instruções (o rascunho, como o Studio usa)",
+	"Redo from here": "Refazer daqui", "A new run, with its own x-ray; the original stays as it is.": "Uma execução nova, com raio-x próprio; a original fica como está.",
+	"Redoing…": "Refazendo…", "The stream ended before the run did: open it from the history.": "A transmissão acabou antes da execução: abra pelo histórico.",
+	"time from the step": "tempo a partir do passo", "tokens written": "tokens escritos", "tokens read": "tokens lidos", "repairs": "reparos",
+	"tools called": "ferramentas chamadas", "none": "nenhuma", "passed": "passou", "did not pass": "não passou",
+	"Open its x-ray": "Abrir o raio-x", "Original × redone": "Original × refeita", "Same answer as the original.": "Mesma resposta da original.",
+	"The answer changed.": "A resposta mudou.", "Original": "Original", "Redone": "Refeita",
+	"What each one did from the step on": "O que cada uma fez a partir do passo", "Redo again from another step": "Refazer de novo a partir de outro passo",
+	"This run has no recorded steps.": "Esta execução não tem passos gravados.",
+	"Only agent runs can be done again from a step, not flows.": "Só execuções de agente podem ser refeitas a partir de um passo, não fluxos.",
+	"This run was recorded before Forja kept what each step said and got back: run it again to be able to replay it.": "Esta execução foi gravada antes de a Forja guardar o que cada passo disse e recebeu: rode de novo para poder refazê-la.",
+	"This run had images attached, and images are not kept with the run.": "Esta execução tinha imagens anexadas, e as imagens não ficam guardadas com a execução.",
+	"Only a tool step has a result to edit": "Só um passo de ferramenta tem resultado para editar",
+	"Say which step to start from (step)": "Diga de qual passo começar (step)",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -1007,6 +1030,15 @@ const PT_PATTERNS = [
 	[/^based on the last (\d+) runs on (.+)$/, "com base nas últimas $1 execuções com $2"],
 	[/^✓ (.+) passed$/, (m, s) => `✓ ${s.replaceAll(" or ", " ou ")} passou`], [/^✗ (.+) did not pass$/, (m, s) => `✗ ${s.replaceAll(" or ", " ou ")} não passou`],
 	[/^fastest that passed: (.+) · (.+)$/, "mais rápido que passou: $1 · $2"],
+	// --- refazer do passo ---
+	[/^model call #(\d+) · (.*)$/, "chamada ao modelo nº $1 · $2"], [/^model: (.+)$/, "modelo: $1"],
+	[/^(.+) result edited$/, "resultado de $1 editado"], [/^Done again from step (\d+) of another run$/, "Refeita a partir do passo $1 de outra execução"],
+	[/^Done again (\d+)×$/, "Refeita $1×"], [/^from step (\d+): (.*)$/, "a partir do passo $1: $2"], [/^from step (\d+)$/, "a partir do passo $1"],
+	[/^same model · (.+)$/, "o mesmo modelo · $1"], [/^What (.+) returned$/, "O que $1 devolveu"], [/^What (.+) returned in the redone run$/, "O que $1 devolveu na refeita"], [/^Redoing… (.+)$/, "Refazendo… $1"],
+	[/^mustUse \((.+)\)$/, "mustUse ($1)"], [/^The agent (.+) no longer exists\.$/, "O agente $1 não existe mais."],
+	[/^No step (\d+) in this run$/, "Não há passo $1 nesta execução"], [/^Not a model or tool call of this agent: step (\d+)$/, "Não é uma chamada de modelo ou de ferramenta deste agente: passo $1"],
+	[/^Could not rebuild step (\d+) from the trace$/, "Não deu para refazer o passo $1 a partir do raio-x"],
+	[/^The edited tool result is too long \(max (\d+) characters\)$/, "O resultado editado é longo demais (máx. $1 caracteres)"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */

@@ -4,6 +4,7 @@ import { api, stream } from "../api.js";
 import { h, icon, swatch, toast, fmtMs, fmtBytes, modal } from "../ui.js";
 import { store, refresh } from "../app.js";
 import { renderTrace, metaLine } from "../trace.js";
+import { replayBox } from "./replay.js";
 
 const enc = encodeURIComponent;
 
@@ -31,6 +32,7 @@ export async function showRun(id) {
 		h("p", { class: "msg you", style: { display: "inline-block" } }, r.run.input),
 		h("div", { class: "answer", style: { whiteSpace: "pre-wrap", margin: "10px 0" } }, r.run.output || r.run.error || ""),
 		metaLine({ ...r.run, tokensPerSecond: r.run.modelMs ? Math.round(r.run.completionTokens * 10000 / r.run.modelMs) / 10 : 0 }),
+		replayBox(id, showRun),
 		renderTrace(r.trace, top)));
 }
 

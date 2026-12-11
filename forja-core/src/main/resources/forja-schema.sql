@@ -104,3 +104,12 @@ CREATE TABLE IF NOT EXISTS forja_agent_versions (
 	published INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (agent, version)
 );
+
+CREATE TABLE IF NOT EXISTS forja_replays (
+	run_id TEXT PRIMARY KEY,
+	replay_of TEXT NOT NULL,
+	step INTEGER NOT NULL,
+	changes TEXT,
+	created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS forja_replays_of ON forja_replays(replay_of, created_at);

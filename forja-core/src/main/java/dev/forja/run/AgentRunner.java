@@ -101,6 +101,12 @@ public class AgentRunner {
 
 	private static final int MAX_TOOL_RESULT = 1500;
 
+	/** The most of a tool result kept for a replay. */
+	private static final int MAX_KEPT_RESULT = 200_000;
+
+	/** The most of what a model wrote with its tool calls kept for a replay. */
+	private static final int MAX_SAID = 8000;
+
 	/** Tries an agent gets to make its mustUse tool pass before its answer is refused. */
 	private static final int MUST_USE_ATTEMPTS = 3;
 
@@ -245,6 +251,25 @@ public class AgentRunner {
 	/** Runs on the calling thread and returns once the run ended. */
 	public Result run(Request request, Consumer<ForjaEvent> sink, Duration timeout) {
 		return new Execution(request, sink).execute(timeout);
+	}
+
+	/**
+	 * Does a run again from one of its steps (see {@link Replay}): the rebuilt conversation is
+	 * handed to the model, which goes on from there. The new run is a run like any other, with
+	 * its own trace, linked to the one it came from.
+	 *
+	 * @param request the agent, the original input, the model to use instead ({@code modelOverride})
+	 * and the source
+	 * @param instructions the agent's instructions to use instead of its own, or null
+	 */
+	public Result replay(Request request, Replay.Plan plan, String instructions, Consumer<ForjaEvent> sink,
+			Duration timeout) {
+		return new Execution(request, sink, plan, instructions).execute(timeout);
+	}
+
+	/** {@link #replay} in the background. */
+	public void startReplay(Request request, Replay.Plan plan, String instructions, Consumer<ForjaEvent> sink) {
+		this.executor.submit(() -> replay(request, plan, instructions, sink, null));
 	}
 
 	/** The runs going on right now, oldest first. */
@@ -486,7 +511,19 @@ public class AgentRunner {
 
 		private final Live live;
 
+		/** Set when this run does another one again from one of its steps. */
+		private final Replay.Plan plan;
+
+		/** The instructions a replay uses instead of the agent's own, or null. */
+		private final String replayInstructions;
+
 		Execution(Request request, Consumer<ForjaEvent> sink) {
+			this(request, sink, null, null);
+		}
+
+		Execution(Request request, Consumer<ForjaEvent> sink, Replay.Plan plan, String replayInstructions) {
+			this.plan = plan;
+			this.replayInstructions = replayInstructions;
 			this.request = request;
 			this.sink = sink == null ? e -> {
 			} : sink;
@@ -521,12 +558,24 @@ public class AgentRunner {
 							: AgentRunner.this.versions.published(this.request.agent()).orElse(null);
 					spec = published != null ? AgentRunner.this.specs.parse(published.yaml())
 							: AgentRunner.this.specs.get(this.request.agent());
+					if (this.plan != null) {
+						spec = Replay.withInstructions(spec, this.replayInstructions);
+					}
 					this.topAgent = spec.name();
 					Map<String, Object> started = new LinkedHashMap<>(Map.of("runId", this.runId, "agent", spec.name(),
 							"input", this.request.text(), "images", this.request.images().size(), "session",
 							this.request.session() == null ? "" : this.request.session()));
 					if (published != null) {
 						started.put("version", published.version());
+					}
+					// what each step said and got back is in the trace: the run can be done again from a step
+					started.put("history", Replay.FULL);
+					if (this.plan != null) {
+						started.put("replayOf", this.plan.of());
+						started.put("replayStep", this.plan.step());
+						started.put("replayInput", this.plan.input());
+						started.put("prefix", Replay.toData(this.plan.history()));
+						started.put("changes", replayChanges());
 					}
 					emit("", "run.started", started);
 					if (timeout == null && spec.options().timeoutSeconds() != null) {
@@ -540,6 +589,15 @@ public class AgentRunner {
 					this.schema = spec.options().output();
 					this.toolsets = spec.tools();
 					this.answerLanguage = spec.answerLanguage(this.request.text());
+					if (this.plan != null) {
+						// reused tool results count for mustUse as they did in the run replayed
+						for (Replay.Call call : this.plan.reused()) {
+							if (this.mustUse.contains(call.name())) {
+								this.usedTools.add(call.name());
+								mustUseResult(call.name(), passed(call.result()), call.result());
+							}
+						}
+					}
 					if (this.request.session() != null) {
 						sessionId = sessionKey(spec.name(), this.request.session());
 					}
@@ -548,7 +606,7 @@ public class AgentRunner {
 					ladder = pinned ? List.of() : spec.models().fallback().stream().filter(m -> !m.equals(chosen)).toList();
 				}
 
-				String firstInput = this.request.text();
+				String firstInput = this.plan != null ? this.plan.input() : this.request.text();
 				if (!this.request.images().isEmpty()) {
 					firstInput += "\n[attached: " + this.request.images().size() + " image(s)]";
 				}
@@ -625,11 +683,6 @@ public class AgentRunner {
 								synchronized (this) {
 									this.repairs++;
 								}
-								// what was dropped goes in the x-ray, so you can see why the answer did not count
-								emit("", "repair", Map.of("kind", "must-use", "detail", never
-										? "answered without calling " + tools + ": asked again"
-										: "last " + tools + " call failed: asked to fix it and run again", "dropped",
-										clip(dropped.strip(), 600)));
 								input = this.request.text() + "\n\n" + (never
 										? "[Forja] Your last answer did not call " + tools
 												+ ". Your next reply must be a call to " + tools + ", not text: call it now, then answer only from its real result."
@@ -638,6 +691,12 @@ public class AgentRunner {
 												+ "\nFix it, call " + tools + " again with the fixed version, and answer only after"
 												+ " it passes, showing exactly what passed.")
 										+ (this.answerLanguage == null ? "" : " Answer in " + this.answerLanguage + ".");
+								// what was dropped goes in the x-ray, so you can see why the answer did not count;
+								// retry is the message the agent gets next, so a replay can rebuild this attempt
+								emit("", "repair", Map.of("kind", "must-use", "detail", never
+										? "answered without calling " + tools + ": asked again"
+										: "last " + tools + " call failed: asked to fix it and run again", "dropped",
+										clip(dropped.strip(), 600), "retry", input));
 								status = "failed";
 								continue;
 							}
@@ -670,12 +729,12 @@ public class AgentRunner {
 								synchronized (this) {
 									this.repairs++;
 								}
-								emit("", "repair", Map.of("kind", "schema", "detail",
-										"answer did not match the JSON schema: asked again", "dropped",
-										clip(said.strip(), 600), "problems", problems));
 								input = this.request.text() + "\n\n[Forja] Your answer must be only JSON that matches this JSON Schema:\n"
 										+ JsonAnswer.schemaText(this.schema) + "\nWhat was wrong: " + String.join("; ", problems)
 										+ ". Reply with the corrected JSON only, no other text.";
+								emit("", "repair", Map.of("kind", "schema", "detail",
+										"answer did not match the JSON schema: asked again", "dropped",
+										clip(said.strip(), 600), "problems", problems, "retry", input));
 								continue;
 							}
 						}
@@ -766,6 +825,9 @@ public class AgentRunner {
 						.toList();
 				}
 				AgentRunner.this.runs.save(record, kept);
+				if (this.plan != null) {
+					AgentRunner.this.runs.saveReplay(this.runId, this.plan.of(), this.plan.step(), replayChanges());
+				}
 				if (this.costUsd > 0 && this.request.agent() != null) {
 					AgentRunner.this.runs.recordSpend(this.runId, this.request.agent(), this.costUsd, this.t0);
 				}
@@ -815,6 +877,10 @@ public class AgentRunner {
 
 			ChatModel chat = AgentRunner.this.models.chat(model, spec.options().temperature(),
 					spec.options().contextWindow());
+			if (top && this.plan != null) {
+				// the replayed model calls already made count against the step budget
+				state.modelCalls().set(this.plan.modelCalls());
+			}
 			ModelGraphAgentBuilder<String, String> builder = ModelGraphAgent.builder(ToolCallLoop.create(), chat)
 				.name(spec.name())
 				.description(spec.description() == null || spec.description().isBlank()
@@ -824,6 +890,9 @@ public class AgentRunner {
 				.interceptor(new ToolCallRepair(state))
 				.interceptor(new ToolGuard(state, AgentRunner.this.confirmations, tools))
 				.attribute(Owner.KEY, c -> spec.name());
+			if (top && this.plan != null) {
+				builder.interceptor(new ReplayHistory(spec.name(), Replay.messages(this.plan.history()), this.plan.input()));
+			}
 			if (top && this.request.session() != null) {
 				int turns = spec.memory().turns();
 				builder.enable(new SessionFeature(AgentRunner.this.sessions, new TurnCountTrigger(turns),
@@ -1134,7 +1203,7 @@ public class AgentRunner {
 				emit("", "repair", Map.of("kind", "auto-run", "detail",
 						"answered with code without calling " + name + ": Forja ran that code", "dropped", ""));
 				long start = System.currentTimeMillis();
-				emit("", "tool.started", Map.of("name", name, "arguments", args, "block", block(this.topAgent, name)));
+				emit("", "tool.started", Map.of("name", name, "arguments", args, "block", block(this.topAgent, name), "auto", true));
 				String result;
 				boolean ok;
 				try {
@@ -1150,11 +1219,29 @@ public class AgentRunner {
 				this.autoRan = true;
 				this.holdText = hold;
 				emit("", "tool.completed", Map.of("name", name, "block", block(this.topAgent, name), "ms",
-						System.currentTimeMillis() - start, "ok", ok, "result",
+						System.currentTimeMillis() - start, "ok", ok, "auto", true, "result",
 						result.length() > MAX_TOOL_RESULT ? result.substring(0, MAX_TOOL_RESULT) + "…" : result));
 				return ok;
 			}
 			return false;
+		}
+
+		/** What a replay changed from the run it came from, for the trace and the comparison. */
+		private Map<String, Object> replayChanges() {
+			Map<String, Object> changes = new LinkedHashMap<>();
+			if (this.request.modelOverride() != null && !this.request.modelOverride().isBlank()) {
+				changes.put("model", this.request.modelOverride());
+			}
+			if (this.replayInstructions != null && !this.replayInstructions.isBlank()) {
+				changes.put("instructions", true);
+			}
+			if (this.plan.tool() != null) {
+				changes.put("tool", this.plan.tool());
+				if (this.plan.editedResult() != null) {
+					changes.put("toolResult", clip(this.plan.editedResult(), 600));
+				}
+			}
+			return changes;
 		}
 
 		/** The words held while a mustUse tool was owed go out, in order. */
@@ -1230,11 +1317,13 @@ public class AgentRunner {
 						this.promptTokens += in;
 						this.completionTokens += out;
 					}
-					List<String> calls = e.response() == null || e.response().getResult() == null ? List.of()
-							: e.response().getResult().getOutput().getToolCalls().stream()
-								.map(AssistantMessage.ToolCall::name)
-								.toList();
+					AssistantMessage said = e.response() == null || e.response().getResult() == null ? null
+							: e.response().getResult().getOutput();
+					List<String> calls = said == null ? List.of()
+							: said.getToolCalls().stream().map(AssistantMessage.ToolCall::name).toList();
 					Map<String, Object> data = new HashMap<>();
+					// what the model wrote with its calls: a replay hands it back to the model as it was
+					data.put("text", said == null || said.getText() == null ? "" : clip(said.getText(), MAX_SAID));
 					data.put("model", this.agentModels.getOrDefault(agent, ""));
 					data.put("ms", ms);
 					data.put("promptTokens", in);
@@ -1278,9 +1367,14 @@ public class AgentRunner {
 					boolean ok = passed(result);
 					mustUseResult(e.name(), ok, result);
 					// "ok" is read from the whole result: the one in the trace may be cut short
-					emit(path, "tool.completed", Map.of("name", e.name(), "block", block(agent, e.name()), "ms",
-							now - this.toolStarted.getOrDefault(path + e.name(), now), "ok", ok, "result",
+					Map<String, Object> done = new LinkedHashMap<>(Map.of("name", e.name(), "block", block(agent, e.name()),
+							"ms", now - this.toolStarted.getOrDefault(path + e.name(), now), "ok", ok, "result",
 							result.length() > MAX_TOOL_RESULT ? result.substring(0, MAX_TOOL_RESULT) + "…" : result));
+					if (result.length() > MAX_TOOL_RESULT) {
+						// the whole result, so a replay hands the model exactly what it got
+						done.put("full", clip(result, MAX_KEPT_RESULT));
+					}
+					emit(path, "tool.completed", done);
 				}
 				case ToolCallFailedEvent e -> {
 					synchronized (this) {
