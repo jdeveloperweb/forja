@@ -5,6 +5,10 @@ COPY pom.xml .
 COPY forja-core/pom.xml forja-core/
 COPY forja-studio/pom.xml forja-studio/
 COPY examples/assistant/pom.xml examples/assistant/
+# every module of the reactor needs its pom, even the ones not built here
+COPY forja-spring-boot-starter/pom.xml forja-spring-boot-starter/
+COPY forja-studio-spring-boot-starter/pom.xml forja-studio-spring-boot-starter/
+COPY examples/minimal/pom.xml examples/minimal/
 RUN mvn -q -B dependency:go-offline -DexcludeArtifactIds=forja-core,forja-studio || true
 COPY forja-core forja-core
 COPY forja-studio forja-studio

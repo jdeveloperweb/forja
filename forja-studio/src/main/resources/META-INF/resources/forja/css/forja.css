@@ -1347,3 +1347,12 @@ body.us-auth .shell, body.us-auth .menu-btn { display: none; }
 	.us-table td[data-l]::before { content: attr(data-l); display: inline-block; min-width: 92px; font: 500 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
 	.us-act { text-align: left; white-space: normal; padding-top: 8px !important; }
 }
+/* ---- telegram e telemetria ---- */
+.tgb-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.tgb-err { flex-basis: 100%; color: var(--bad); font-size: 12.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.tgb-row { display: flex; gap: 8px; align-items: center; }
+.tgb-row .input { flex: 1; min-width: 0; }
+.tgb-ok { color: var(--ok); }
+.tgb-check { display: inline-block; margin-left: 4px; }
+.otel-line { margin: 10px 0 0; }
+.otel-line code { font-size: 12.5px; }

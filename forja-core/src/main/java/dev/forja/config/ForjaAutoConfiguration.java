@@ -109,8 +109,10 @@ public class ForjaAutoConfiguration {
 	}
 
 	@Bean(destroyMethod = "close")
-	Triggers forjaTriggers(ForjaProperties props, AgentRunner runner) {
-		return new Triggers(Path.of(props.triggersDir()), runner);
+	Triggers forjaTriggers(ForjaProperties props, AgentRunner runner, Secrets secrets) {
+		Triggers triggers = new Triggers(Path.of(props.triggersDir()), runner);
+		triggers.setSecrets(secrets); // Telegram bot tokens
+		return triggers;
 	}
 
 	@Bean
@@ -189,6 +191,13 @@ public class ForjaAutoConfiguration {
 		runner.setEmbeddingModel(props.embeddingModel());
 		runner.setVersions(versions);
 		return runner;
+	}
+
+	/** Inject it to call an agent from your own code: {@code agents.ask("helper", text)}. */
+	@Bean
+	@ConditionalOnMissingBean
+	dev.forja.Agents forjaAgents(AgentRunner runner) {
+		return new dev.forja.Agents(runner);
 	}
 
 	@Bean

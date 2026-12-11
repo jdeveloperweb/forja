@@ -1,0 +1,15 @@
+# Jaeger (all-in-one) to see Forja's traces on your machine.
+#   docker compose -f deploy/otel/docker-compose.yml up -d
+# Then run Forja with --forja.telemetry.otlp-endpoint=http://localhost:4318 and open http://localhost:16686
+# (service "forja", or your spring.application.name).
+# Forja in Docker too? Use with-forja.yml (see docs/telemetria.md).
+name: forja-otel
+
+services:
+  jaeger:
+    image: jaegertracing/jaeger:${JAEGER_VERSION:-2.5.0}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:16686:16686"   # the UI
+      - "127.0.0.1:4318:4318"     # OTLP over HTTP (what Forja sends)
+      - "127.0.0.1:4317:4317"     # OTLP over gRPC
