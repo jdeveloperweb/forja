@@ -166,6 +166,38 @@ public class RunStore {
 	public record ReplayLink(String runId, String replayOf, int step, Map<String, Object> changes, long createdAt) {
 	}
 
+	/** The latest runs of an agent with their traces, newest first. */
+	public List<RunWithTrace> recentWithTraces(String agent, int limit) {
+		return this.jdbc.sql("SELECT " + COLUMNS + ", trace FROM forja_runs WHERE agent = ? ORDER BY started_at DESC LIMIT ?")
+			.params(agent, limit)
+			.query((rs, i) -> new RunWithTrace(map(rs, i), readTrace(rs.getString("trace"))))
+			.list();
+	}
+
+	/** Keeps that the user said no to an action, so the run it came from can become a Crivo case. */
+	public void markDeclined(String confirmationId, String agent, String tool) {
+		this.jdbc.sql("INSERT OR REPLACE INTO forja_kv(ns, key, value, updated_at) VALUES ('confirm-declined', ?, ?, ?)")
+			.params(confirmationId, JSON.writeValueAsString(Map.of("agent", agent, "tool", tool)), System.currentTimeMillis())
+			.update();
+	}
+
+	/** The ids of the confirmations the user declined. */
+	public java.util.Set<String> declined() {
+		return new java.util.HashSet<>(this.jdbc.sql("SELECT key FROM forja_kv WHERE ns = 'confirm-declined'")
+			.query(String.class)
+			.list());
+	}
+
+	private static List<ForjaEvent> readTrace(String trace) {
+		try {
+			return trace == null ? List.of() : JSON.readValue(trace, new TypeReference<List<ForjaEvent>>() {
+			});
+		}
+		catch (RuntimeException ex) {
+			return List.of();
+		}
+	}
+
 	public int clear(String agent) {
 		return agent == null ? this.jdbc.sql("DELETE FROM forja_runs").update()
 				: this.jdbc.sql("DELETE FROM forja_runs WHERE agent = ?").param(agent).update();

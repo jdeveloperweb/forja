@@ -510,7 +510,7 @@ export async function agentView(name, params) {
 				h("datalist", { id: "forja-models" }, o.models.map((m) => h("option", { value: m.name }))),
 				field("Time limit (seconds)", text(spec.options.timeoutSeconds, (v) => { spec.options.timeoutSeconds = parseInt(v) || null; }, { type: "number", min: "5", placeholder: "no limit" }),
 					"The run stops when it takes longer than this."),
-				field("Monthly budget (US$)", text(spec.options.monthlyBudgetUsd, (v) => { spec.options.monthlyBudgetUsd = v === "" ? null : parseFloat(v); }, { type: "number", step: "0.5", min: "0", placeholder: "no limit" }),
+				field("Monthly budget (US$)", text(spec.options.monthlyBudgetUsd, (v) => { spec.options.monthlyBudgetUsd = v === "" ? null : parseFloat(v); }, { type: "number", step: "0.5", min: "0", placeholder: "no limit", "data-focus": "budget" }),
 					spendEl),
 				h("h4", { class: "eyebrow", style: { margin: "18px 0 10px" } }, "Structured answer"),
 				field("JSON schema of the answer", schemaInput(),
@@ -670,5 +670,8 @@ print(r.choices[0].message.content)`;
 	}
 
 	setTimeout(render, 0);
+	// a warning on the workbench sends here to change one field: show it and put the cursor in it
+	const focus = params?.get("focus");
+	if (focus) setTimeout(() => { const f = el.querySelector(`[data-focus="${focus}"]`); if (f) { f.scrollIntoView({ block: "center" }); f.focus(); f.select?.(); } }, 300);
 	return { el };
 }

@@ -278,16 +278,7 @@ public class Crivo {
 		if (input == null || input.isBlank()) {
 			throw new IllegalArgumentException("The case needs an input");
 		}
-		CrivoSpec spec = spec(agent);
-		String base = slug(input);
-		String id = base;
-		for (int i = 2; true; i++) {
-			String candidate = id;
-			if (spec.cases().stream().noneMatch(c -> candidate.equals(c.id()))) {
-				break;
-			}
-			id = base + "-" + i;
-		}
+		String id = newCaseId(agent, input);
 		StringBuilder c = new StringBuilder();
 		c.append("  - id: ").append(id).append('\n');
 		c.append("    input: ").append(JSON.writeValueAsString(input.strip())).append('\n');
@@ -307,7 +298,69 @@ public class Crivo {
 		c.append("      # answer: [\"(?i)a word the answer must have\"]\n");
 		c.append("      # judge: what a good answer does, in plain words\n");
 		c.append("      # maxSeconds: 120\n");
+		insertCase(agent, c.toString());
+		return id;
+	}
 
+	/**
+	 * Adds a case with every check already chosen (a suggestion from a real conversation, edited
+	 * by the person), keeping what the file has. {@code note} becomes a comment above it.
+	 */
+	public String addCase(String agent, String input, CrivoSpec.Expect expect, String note) {
+		if (input == null || input.isBlank()) {
+			throw new IllegalArgumentException("The case needs an input");
+		}
+		CrivoSpec.Expect e = expect == null ? new CrivoSpec.Expect(null, null, null, null) : expect;
+		String id = newCaseId(agent, input);
+		StringBuilder c = new StringBuilder();
+		if (note != null && !note.isBlank()) {
+			c.append("  # ").append(note.replaceAll("\\s+", " ").strip()).append('\n');
+		}
+		c.append("  - id: ").append(id).append('\n');
+		c.append("    input: ").append(JSON.writeValueAsString(input.strip())).append('\n');
+		c.append("    expect:\n");
+		if (!e.tools().isEmpty()) {
+			c.append("      tools: ").append(JSON.writeValueAsString(e.tools())).append('\n');
+		}
+		if (!e.notTools().isEmpty()) {
+			c.append("      notTools: ").append(JSON.writeValueAsString(e.notTools())).append('\n');
+		}
+		if (!e.args().isEmpty()) {
+			c.append("      args: ").append(JSON.writeValueAsString(e.args())).append('\n');
+		}
+		if (!e.answer().isEmpty()) {
+			c.append("      answer: ").append(JSON.writeValueAsString(e.answer())).append('\n');
+		}
+		if (Boolean.TRUE.equals(e.toolsPass())) {
+			c.append("      toolsPass: true\n");
+		}
+		if (e.language() != null && !e.language().isBlank()) {
+			c.append("      language: ").append(JSON.writeValueAsString(e.language().strip())).append('\n');
+		}
+		if (e.maxSeconds() != null && e.maxSeconds() > 0) {
+			c.append("      maxSeconds: ").append(e.maxSeconds()).append('\n');
+		}
+		if (e.judge() != null && !e.judge().isBlank()) {
+			c.append("      judge: ").append(JSON.writeValueAsString(e.judge().strip())).append('\n');
+		}
+		insertCase(agent, c.toString());
+		return id;
+	}
+
+	private String newCaseId(String agent, String input) {
+		CrivoSpec spec = spec(agent);
+		String base = slug(input);
+		String id = base;
+		for (int i = 2; true; i++) {
+			String candidate = id;
+			if (spec.cases().stream().noneMatch(c -> candidate.equals(c.id()))) {
+				return id;
+			}
+			id = base + "-" + i;
+		}
+	}
+
+	private void insertCase(String agent, String c) {
 		String text = specText(agent).replaceAll("(?m)^cases:\\s*\\[\\s*]\\s*$", "cases:");
 		if (!text.isEmpty() && !text.endsWith("\n")) {
 			text += "\n";
@@ -315,14 +368,13 @@ public class Crivo {
 		java.util.regex.Matcher head = java.util.regex.Pattern.compile("(?m)^cases:\\s*$").matcher(text);
 		if (!head.find()) {
 			saveSpecText(agent, text + "cases:\n" + c);
-			return id;
+			return;
 		}
 		// the case goes at the end of the cases list, before the next top-level key if there is one
 		int from = text.indexOf('\n', head.end()) + 1;
 		java.util.regex.Matcher next = java.util.regex.Pattern.compile("(?m)^[^\\s#-]").matcher(text);
 		int at = from == 0 ? text.length() : (next.find(from) ? next.start() : text.length());
 		saveSpecText(agent, text.substring(0, at) + c + text.substring(at));
-		return id;
 	}
 
 	private static String slug(String input) {
