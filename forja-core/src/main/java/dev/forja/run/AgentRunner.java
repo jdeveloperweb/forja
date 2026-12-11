@@ -289,6 +289,14 @@ public class AgentRunner {
 		else {
 			result = approved ? "This tool is no longer available." : "Cancelled.";
 			note = "[the user declined " + pending.tool() + " " + pending.arguments() + ". It was not executed.]";
+			if (!approved) {
+				try {
+					this.runs.markDeclined(confirmationId, pending.agent(), pending.tool());
+				}
+				catch (RuntimeException ex) {
+					// a suggestion fewer, never a failed answer
+				}
+			}
 		}
 		if (pending.session() != null) {
 			this.sessions.appendMessage(sessionKey(pending.agent(), pending.session()), new UserMessage(note));

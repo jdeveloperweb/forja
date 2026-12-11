@@ -237,10 +237,13 @@ export async function crivoView(name) {
 	const live = h("div", { class: "trace", style: { maxHeight: "340px", overflow: "auto" } });
 	const runBtn = h("button", { class: "btn primary", onclick: run }, icon("crivo"), "Run the Crivo");
 	let controller = null;
+	const hashParams = new URLSearchParams(location.hash.split("?")[1] || "");
+	const suggest = suggestionsBox(agent, async () => { yaml.value = (await api.get(`/crivo/${enc(agent)}`)).yaml || ""; });
 
 	const el = h("div", { class: "page" },
 		head("Crivo", agentSelect(agent, (v) => (location.hash = `#/crivo/${enc(v)}`))),
 		h("p", { class: "lesson" }, "The Crivo is a sieve: the same test cases, run against each model you pick, scored on whether it called the right tools with the right arguments and answered what was expected. Use it to choose the smallest model that does the job, and to check a change before it goes to production."),
+		suggest.el,
 		h("div", { class: "split" },
 			h("div", {},
 				h("h4", { class: "eyebrow" }, "Models to put through"),
@@ -304,7 +307,91 @@ export async function crivoView(name) {
 	}
 
 	renderBoard(data.leaderboard || []);
+	suggest.load().then(() => { if (hashParams.get("suggest")) suggest.el.scrollIntoView({ block: "start" }); });
+	// "Run the Crivo" from a warning on the workbench: start at once with the agent's own model
+	if (hashParams.get("run") && chosen.size) setTimeout(() => { if (el.isConnected && !controller) run(); }, 0);
 	return { el, cleanup: () => controller?.abort() };
+}
+
+const SUGGEST_REASONS = { failed: "failed", declined: "declined by you", corrected: "you corrected it", reasked: "asked again", repaired: "Forja stepped in" };
+
+/**
+ * Real conversations that went wrong, offered as cases: accept with one click, edit first, or
+ * dismiss for good. {@code onAdded} reads the case file again.
+ */
+function suggestionsBox(agent, onAdded) {
+	const el = h("section", { class: "card sg-box hidden", id: "suggestions" });
+	const expectLine = (x) => h("div", { class: "sg-expect" },
+		(x.tools || []).map((t) => h("code", {}, t)),
+		x.toolsPass ? h("span", {}, "tools must work") : null,
+		x.language ? h("span", {}, x.language) : null,
+		x.maxSeconds ? h("span", {}, tr(`≤ ${x.maxSeconds} s`)) : null,
+		x.judge ? h("span", { class: "sg-judge", title: x.judge }, "judge") : null);
+
+	async function load() {
+		let list = [];
+		try { list = (await api.get(`/crivo/${enc(agent)}/suggestions`)).suggestions || []; } catch { list = []; }
+		el.classList.toggle("hidden", !list.length);
+		el.replaceChildren(
+			h("header", {}, h("h2", {}, "Suggestions from real conversations"), h("span", { class: "sg-count" }, String(list.length))),
+			h("div", { class: "sg-list" }, list.map(row)));
+	}
+
+	function row(s) {
+		const r = h("div", { class: "sg-row" });
+		const act = async (path, body, done) => {
+			r.querySelectorAll("button").forEach((b) => (b.disabled = true));
+			try { await api.post(`/crivo/${enc(agent)}/suggestions/${s.id}/${path}`, body || {}); toast(tr(done)); await onAdded(); await load(); }
+			catch (e) { toast(e.message, true); r.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+		};
+		const view = () => r.replaceChildren(
+			h("div", { class: "sg-main" },
+				h("div", { class: "sg-top" }, h("span", { class: "sg-why " + s.reason }, SUGGEST_REASONS[s.reason] || s.reason),
+					h("b", { class: "sg-input", title: s.input }, s.input)),
+				s.detail && s.reason !== "reasked" ? h("small", { class: "sg-detail", title: s.detail }, s.detail) : null,
+				expectLine(s.expect || {})),
+			h("div", { class: "sg-act" },
+				h("button", { class: "btn sm primary", onclick: () => act("accept", null, "Case added") }, icon("approve"), "Accept"),
+				h("button", { class: "btn sm", onclick: edit }, "Edit"),
+				h("button", { class: "btn sm ghost", title: "See the run", onclick: () => showRun(s.runId) }, icon("route")),
+				h("button", { class: "btn sm ghost", title: "Dismiss: it will not come back", onclick: () => act("dismiss", null, "Dismissed") }, "✕")));
+		function edit() {
+			const x = s.expect || {};
+			const input = h("textarea", { class: "input", rows: 2 }, s.input);
+			const tools = h("input", { class: "input", value: (x.tools || []).join(", "), placeholder: "runCode, addTask" });
+			const pass = h("input", { type: "checkbox", checked: x.toolsPass ? "checked" : null });
+			const language = h("input", { class: "input", value: x.language || "", placeholder: "pt-BR" });
+			const secs = h("input", { class: "input", type: "number", min: "5", value: x.maxSeconds || "" });
+			const answer = h("input", { class: "input", value: (x.answer || []).join(" | "), placeholder: "(?i)a word the answer must have" });
+			const judge = h("textarea", { class: "input", rows: 2, placeholder: "What a good answer does, in plain words" }, x.judge || "");
+			const field = (label, control) => h("label", { class: "sg-field" }, h("span", {}, label), control);
+			r.replaceChildren(h("div", { class: "sg-form" },
+				field("Question", input),
+				h("div", { class: "sg-grid" },
+					field("Tools it must call", tools), field("Language", language), field("Max seconds", secs)),
+				h("label", { class: "toggle" }, pass, h("span", {}, "The last call of each tool must work")),
+				field("The answer must match (regex, | between them)", answer),
+				field("Judge", judge),
+				h("div", { class: "row" },
+					h("button", { class: "btn sm primary", onclick: () => act("accept", {
+						input: input.value.trim(),
+						expect: {
+							tools: tools.value.split(",").map((t) => t.trim()).filter(Boolean),
+							toolsPass: pass.checked || null,
+							language: language.value.trim() || null,
+							maxSeconds: parseInt(secs.value) || null,
+							answer: answer.value.split("|").map((t) => t.trim()).filter(Boolean),
+							judge: judge.value.trim() || null,
+						},
+					}, "Case added") }, icon("save"), "Save case"),
+					h("button", { class: "btn sm ghost", onclick: view }, "Cancel"))));
+			input.focus();
+		}
+		view();
+		return r;
+	}
+
+	return { el, load };
 }
 
 /** What a case can check, and how to run the Crivo before shipping. */

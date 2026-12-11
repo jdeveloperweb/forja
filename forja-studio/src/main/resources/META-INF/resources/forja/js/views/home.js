@@ -135,7 +135,7 @@ export async function homeView() {
 	el.append(body, learn);
 
 	async function load() {
-		const [stats, live, runs, health, triggers, confirms, reco, pub, tools] = await Promise.all([
+		const [stats, live, runs, health, triggers, confirms, reco, pub, tools, sugg] = await Promise.all([
 			api.get("/metrics?hours=24").catch(() => []),
 			api.get("/runs/live").catch(() => []),
 			api.get("/runs?limit=12").catch(() => []),
@@ -145,6 +145,7 @@ export async function homeView() {
 			api.get("/crivo/recommendations").catch(() => ({})),
 			api.get("/agents-published").catch(() => ({})),
 			api.get("/tools").catch(() => []),
+			api.get("/crivo-suggestions").catch(() => ({ total: 0, agents: {} })),
 		]);
 		const byAgent = Object.fromEntries((health.agents || []).map((a) => [a.agent, a]));
 		const model = stats.filter((s) => s.model !== "flow");
@@ -156,6 +157,7 @@ export async function homeView() {
 		const names = new Set(agents.map((a) => a.name));
 		const problems = (health.agents || []).filter((a) => names.has(a.agent) && a.verdict !== "healthy" && a.verdict !== "few runs").length;
 
+		const suggFirst = Object.keys(sugg.agents || {})[0];
 		const kpi = (value, label, href, cls) => h(href ? "a" : "div", { class: "dk" + (cls ? " " + cls : ""), href }, h("b", {}, String(value)), h("span", {}, label));
 		const top = h("div", { class: "dash-top" },
 			h("div", { class: "dash-title" },
@@ -167,12 +169,13 @@ export async function homeView() {
 				h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
 				h("a", { class: "btn", href: "#/tool/new" }, icon("tools"), "New tool"),
 				h("a", { class: "btn", href: "#/triggers" }, icon("clock"), "New trigger")),
-			h("div", { class: "dash-kpis" },
+			h("div", { class: "dash-kpis sg-kpis" },
 				kpi(runs24, tr("runs in 24 h"), "#/metrics"),
 				kpi(runs24 ? Math.round(100 * (runs24 - failed24) / runs24) + "%" : "–", tr("finished well"), "#/metrics", failed24 ? "warn" : ""),
 				kpi(live.length, tr("running now"), "#/play", live.length ? "live" : ""),
 				kpi(confirms.length, tr("waiting for you"), "#/play", confirms.length ? "wait" : ""),
 				kpi(problems, tr("agents with problems"), "#/metrics", problems ? "bad" : ""),
+				kpi(sugg.total || 0, tr("test suggestions"), suggFirst ? `#/crivo/${encodeURIComponent(suggFirst)}?suggest=1` : "#/crivo", sugg.total ? "warn" : ""),
 				kpi("US$ " + spent.toLocaleString(document.documentElement.lang || undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), tr("spent this month"), "#/metrics")));
 
 		const agentRows = [...agents].sort((a, b) => (byAgent[b.name]?.runs || 0) - (byAgent[a.name]?.runs || 0) || a.name.localeCompare(b.name));
@@ -193,7 +196,8 @@ export async function homeView() {
 						h("td", {}, status(hl)),
 						h("td", { class: "act" },
 							h("button", { class: "btn sm", title: "Try it", onclick: go(`#/play/agent/${encodeURIComponent(a.name)}`, SHOWCASE[a.name]?.ask) }, icon("play")),
-							h("button", { class: "btn sm ghost", title: "Crivo", onclick: go(`#/crivo/${encodeURIComponent(a.name)}`) }, icon("approve"))));
+							h("button", { class: "btn sm ghost sg-has", title: "Crivo", onclick: go(`#/crivo/${encodeURIComponent(a.name)}${sugg.agents?.[a.name] ? "?suggest=1" : ""}`) }, icon("approve"),
+								sugg.agents?.[a.name] ? h("span", { class: "sg-pip", title: tr(`${sugg.agents[a.name]} test suggestions`) }, String(sugg.agents[a.name])) : null)));
 				}))) : h("div", { class: "empty" }, h("a", { href: "#/agent/new" }, "Create your first agent")));
 
 		const flowsPanel = flows.length ? panel("Flows", ["#/flows", tr(`all ${flows.length}`)],

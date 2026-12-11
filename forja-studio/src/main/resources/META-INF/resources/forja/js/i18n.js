@@ -827,6 +827,16 @@ const PT = {
 	"failing": "falhando", "struggling": "com dificuldade", "unstable": "instável", "ok": "ok",
 	"agents with problems": "agentes com problema", "spent this month": "gasto no mês", "just now": "agora",
 	"Approved": "Aprovado", "Declined": "Recusado", "trigger": "gatilho", "API": "API",
+	// --- primeiro sucesso, avisos, casos do Crivo ---
+	"Suggestions from real conversations": "Sugestões das conversas reais", "declined by you": "você recusou",
+	"you corrected it": "você corrigiu", "asked again": "perguntou de novo", "Forja stepped in": "a Forja interveio",
+	"tools must work": "ferramentas têm que funcionar", "judge": "juiz", "Case added": "Caso criado", "Dismissed": "Dispensada",
+	"Accept": "Aceitar", "See the run": "Ver a execução", "Dismiss: it will not come back": "Dispensar: não volta mais",
+	"Tools it must call": "Ferramentas que deve chamar", "Language": "Idioma", "Max seconds": "Máximo de segundos",
+	"The last call of each tool must work": "A última chamada de cada ferramenta tem que funcionar",
+	"The answer must match (regex, | between them)": "A resposta tem que casar com (regex, | entre elas)", "Judge": "Juiz",
+	"Save case": "Salvar caso", "What a good answer does, in plain words": "O que uma boa resposta faz, em palavras simples",
+	"test suggestions": "sugestões de teste",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -983,6 +993,8 @@ const PT_PATTERNS = [
 	[/^(.+) pts · (.+)$/, "$1 pts · $2"],
 	[/^for (.+)$/, "de $1"], [/^Delete (.+) (todas as bases de conhecimento|de .+)\? This cannot be undone\.$/, (m, w, s) => `Apagar ${t(w.charAt(0).toUpperCase() + w.slice(1)).toLowerCase()} ${s}? Não dá para desfazer.`],
 	[/^Removed (\d+) rows\.$/, "$1 linhas removidas."], [/^Removed (\d+)$/, "$1 removidos"],
+	// --- primeiro sucesso, avisos, casos do Crivo ---
+	[/^(\d+) test suggestions$/, "$1 sugestões de teste"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */
