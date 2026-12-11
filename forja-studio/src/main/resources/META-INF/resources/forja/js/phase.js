@@ -73,3 +73,17 @@ export function progress(elapsedMs, etaMs) {
 	return Math.min(0.97, Math.max(0, elapsedMs / etaMs));
 }
 
+/**
+ * The best of a comparison, among the runs that passed: the fastest, and the cheapest when
+ * their costs differ (all local models cost nothing). Each entry: { id, ok, ms, cost }.
+ */
+export function winners(results) {
+	const passed = results.filter((r) => r.ok);
+	const out = { fastest: null, cheapest: null, only: null };
+	if (passed.length === 1) { out.only = passed[0].id; return out; }
+	if (!passed.length) return out;
+	out.fastest = passed.reduce((a, b) => (b.ms < a.ms ? b : a)).id;
+	const costs = new Set(passed.map((r) => r.cost || 0));
+	if (costs.size > 1) out.cheapest = passed.reduce((a, b) => ((b.cost || 0) < (a.cost || 0) ? b : a)).id;
+	return out;
+}

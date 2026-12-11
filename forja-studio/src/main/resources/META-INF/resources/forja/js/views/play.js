@@ -10,6 +10,7 @@ import { traceLine, metaLine, usd } from "../trace.js";
 import { SHOWCASE } from "./home.js";
 import { renderInto } from "../md.js";
 import { createPhase, progress } from "../phase.js";
+import { createCompare } from "./compare.js";
 
 const newSession = () => "s-" + Math.random().toString(36).slice(2, 10);
 const short = (v, n = 90) => { const x = String(v ?? "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
@@ -162,7 +163,23 @@ export async function playView(kind, name) {
 			others.map((m) => h("option", { value: m.name }, m.name + (m.provider ? tr(" · paid") : "")))),
 		h("small", {}, "only for this test: the agent stays as it is")) : null;
 
-	const chat = h("section", { class: "play-chat" }, header, lab, msgs, thumbs,
+	// ---------- compare: the same question to 2 or 3 models, side by side ----------
+	const compare = lab ? createCompare(spec, [{ name: spec.models.chat, own: true }, ...others], makeTest) : null;
+	const modeKey = `forja.comparing.${spec.name}`;
+	let comparing = false;
+	const compareBtn = compare ? h("button", { class: "btn pgx-toggle", title: "Send the same question to 2 or 3 models, side by side", onclick: () => setComparing(!comparing) }, icon("metrics"), h("span", {}, "Compare")) : null;
+	if (compareBtn) header.insertBefore(compareBtn, header.lastChild);
+	function setComparing(on) {
+		if (running || !compare) return;
+		comparing = on;
+		compareBtn.classList.toggle("on", on);
+		el.classList.toggle("pgx-comparing", on);
+		input.placeholder = on ? tr("One question for every model…") : tr(`Message ${spec.name}…`);
+		if (on) localStorage.setItem(modeKey, "1"); else localStorage.removeItem(modeKey);
+		input.focus();
+	}
+
+	const chat = h("section", { class: "play-chat" }, header, lab, compare?.pick, msgs, compare?.board, thumbs,
 		h("div", { class: "composer" }, attach, input, sendBtn));
 
 	file?.addEventListener("change", async () => {
@@ -185,6 +202,7 @@ export async function playView(kind, name) {
 
 	async function cancel() {
 		if (!running) return;
+		if (running.compare) { await compare.cancel(); return; }
 		if (running.runId) await api.post(`/runs/${running.runId}/cancel`).catch(() => null);
 		running.controller.abort();
 	}
@@ -455,6 +473,23 @@ export async function playView(kind, name) {
 	async function send() {
 		const text = input.value.trim();
 		if (!text || running) return;
+		if (comparing) {
+			input.value = "";
+			input.style.height = "auto";
+			running = { compare: true };
+			sendBtn.replaceChildren(icon("stop"));
+			sendBtn.classList.add("hot");
+			try { await compare.ask(text); }
+			finally {
+				if (!gone) {
+					running = null;
+					sendBtn.replaceChildren(icon("send"));
+					sendBtn.classList.remove("hot");
+					input.focus();
+				}
+			}
+			return;
+		}
 		const sentImages = images;
 		images = [];
 		renderThumbs();
@@ -550,9 +585,9 @@ export async function playView(kind, name) {
 	}
 
 	const el = h("div", { class: "play" }, chat, stage);
-	setTimeout(() => { drawBench(); input.focus(); restore(); }, 0);
+	setTimeout(() => { drawBench(); input.focus(); restore(); if (localStorage.getItem(modeKey)) setComparing(true); }, 0);
 	// leaving only stops watching: the run goes on in the server, and coming back follows it again
-	return { el, cleanup: () => { gone = true; timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
+	return { el, cleanup: () => { gone = true; compare?.leave(); timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
 }
 
 function pretty(args) {

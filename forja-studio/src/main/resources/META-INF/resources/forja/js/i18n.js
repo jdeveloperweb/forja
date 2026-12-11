@@ -834,6 +834,16 @@ const PT = {
 	"fixing a tool call": "consertando uma chamada de ferramenta", "waiting for your approval": "esperando sua aprovação",
 	"the first call loads the model: it takes longer": "a 1ª chamada carrega o modelo: demora mais",
 	"taking longer than usual": "demorando mais que o normal",
+	"Compare": "Comparar", "Send the same question to 2 or 3 models, side by side": "Mande a mesma pergunta para 2 ou 3 modelos, lado a lado",
+	"One question for every model…": "Uma pergunta para todos os modelos…", "Models side by side": "Modelos lado a lado",
+	"its own": "o dele", "paid": "pago", "pick 2 or 3 · they run one after the other": "escolha 2 ou 3 · rodam um depois do outro",
+	"Compare models": "Comparar modelos",
+	"Ask one question: each model answers it in its own column, one after the other, with its time, tokens, cost and tools.":
+		"Faça uma pergunta: cada modelo responde na sua coluna, um depois do outro, com tempo, tokens, custo e ferramentas.",
+	"queued": "na fila", "passed": "passou", "stopped": "parado", "time": "tempo", "tools": "ferramentas", "none": "nenhuma",
+	"required tool": "ferramenta exigida", "fixes": "consertos", "the only one that passed": "o único que passou",
+	"fastest": "mais rápido", "cheapest": "mais barato", "None passed.": "Nenhum passou.",
+	"Pick 2 or 3 models to compare": "Escolha 2 ou 3 modelos para comparar", "Stopped before its turn.": "Parado antes da vez dele.",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -995,6 +1005,8 @@ const PT_PATTERNS = [
 	[/^(.+) is on it$/, "$1 está trabalhando"], [/^moving up to (.+)$/, "subindo para $1"],
 	[/^usually takes ~(.+)$/, "costuma levar ~$1"], [/^(.+) of ~(.+)$/, "$1 de ~$2"],
 	[/^based on the last (\d+) runs on (.+)$/, "com base nas últimas $1 execuções com $2"],
+	[/^✓ (.+) passed$/, (m, s) => `✓ ${s.replaceAll(" or ", " ou ")} passou`], [/^✗ (.+) did not pass$/, (m, s) => `✗ ${s.replaceAll(" or ", " ou ")} não passou`],
+	[/^fastest that passed: (.+) · (.+)$/, "mais rápido que passou: $1 · $2"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */
