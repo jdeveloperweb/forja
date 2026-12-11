@@ -87,6 +87,151 @@ public class BenchApi {
 		this.runner = runner;
 	}
 
+	// ---- the first success: an agent, a question that worked, its first Crivo case ----
+
+	private static final tools.jackson.databind.json.JsonMapper JSON = tools.jackson.databind.json.JsonMapper.builder().build();
+
+	/**
+	 * The short path a new Studio shows on the workbench. {@code state}: active (with each step
+	 * read from the real data), ready (all three done, shown once), skip (the Studio already had
+	 * runs when it was first opened), dismissed or done.
+	 */
+	@GetMapping("/forja/api/onboarding")
+	public Map<String, Object> onboarding() {
+		Map<String, Object> stored = readOnboarding();
+		if (stored == null) {
+			boolean used = this.runs.list(null, null, 50).stream().anyMatch(r -> !"crivo".equals(r.source()));
+			stored = new LinkedHashMap<>();
+			stored.put("state", used ? "skip" : "active");
+			stored.put("startedAt", System.currentTimeMillis());
+			writeOnboarding(stored);
+		}
+		Map<String, Object> out = new LinkedHashMap<>();
+		String state = String.valueOf(stored.get("state"));
+		out.put("state", state);
+		if (!"active".equals(state)) {
+			return out;
+		}
+		long since = stored.get("startedAt") instanceof Number n ? n.longValue() : 0;
+		List<RunStore.RunRecord> mine = this.runs.since(since)
+			.stream()
+			.filter(r -> !"crivo".equals(r.source()))
+			.toList();
+		String agent = stored.get("agent") == null ? null : String.valueOf(stored.get("agent"));
+		if (agent == null && !mine.isEmpty()) {
+			agent = mine.get(mine.size() - 1).agent();
+		}
+		if (agent == null) {
+			// an agent made after the Studio was first opened counts as picked
+			for (AgentSpec a : this.agents.list()) {
+				List<AgentVersions.Version> vs = this.versions.list(a.name());
+				if (!vs.isEmpty() && vs.stream().allMatch(v -> v.savedAt() >= since)) {
+					agent = a.name();
+				}
+			}
+		}
+		String chosen = agent;
+		RunStore.RunRecord ok = null;
+		for (int i = mine.size() - 1; i >= 0; i--) {
+			RunStore.RunRecord r = mine.get(i);
+			if ("completed".equals(r.status()) && (ok == null || (chosen != null && chosen.equals(r.agent()) && !chosen.equals(ok.agent())))) {
+				ok = r;
+			}
+		}
+		boolean tested = false;
+		Map<String, Set<String>> cases = new java.util.HashMap<>();
+		for (RunStore.RunRecord r : mine) {
+			if ("completed".equals(r.status()) && r.input() != null && cases
+				.computeIfAbsent(r.agent(), a -> {
+					Set<String> ids = new HashSet<>();
+					try {
+						this.crivo.spec(a).cases().forEach(c -> ids.add(CaseSuggestions.id(c.input())));
+					}
+					catch (RuntimeException ex) {
+						// unreadable file: no case
+					}
+					return ids;
+				})
+				.contains(CaseSuggestions.id(r.input()))) {
+				tested = true;
+			}
+		}
+		Map<String, Object> steps = new LinkedHashMap<>();
+		steps.put("pick", agent != null);
+		steps.put("run", ok != null);
+		steps.put("test", tested);
+		out.put("steps", steps);
+		out.put("agent", agent);
+		if (ok != null) {
+			Map<String, Object> run = new LinkedHashMap<>();
+			run.put("id", ok.id());
+			run.put("agent", ok.agent());
+			run.put("input", ok.input());
+			try {
+				run.put("tools", toolsThatWorked(this.runs.get(ok.id()).trace()));
+			}
+			catch (RuntimeException ex) {
+				run.put("tools", List.of());
+			}
+			out.put("run", run);
+		}
+		if (agent != null && ok != null && tested) {
+			out.put("state", "ready");
+		}
+		return out;
+	}
+
+	/** Body: {@code state} (dismissed, done, active) and/or {@code agent} (the one picked in step 1). */
+	@org.springframework.web.bind.annotation.PutMapping("/forja/api/onboarding")
+	public Map<String, Object> saveOnboarding(@RequestBody Map<String, Object> body) {
+		Map<String, Object> stored = readOnboarding();
+		if (stored == null) {
+			stored = new LinkedHashMap<>();
+			stored.put("startedAt", System.currentTimeMillis());
+		}
+		Object state = body.get("state");
+		if (state != null) {
+			if (!List.of("active", "dismissed", "done").contains(String.valueOf(state))) {
+				throw new IllegalArgumentException("state is active, dismissed or done");
+			}
+			stored.put("state", String.valueOf(state));
+			if ("active".equals(state)) {
+				stored.put("startedAt", System.currentTimeMillis());
+				stored.remove("agent");
+			}
+		}
+		if (body.get("agent") != null) {
+			String agent = String.valueOf(body.get("agent"));
+			this.agents.get(agent);
+			stored.put("agent", agent);
+		}
+		stored.putIfAbsent("state", "active");
+		writeOnboarding(stored);
+		return onboarding();
+	}
+
+	@SuppressWarnings("unchecked")
+	private Map<String, Object> readOnboarding() {
+		return this.jdbc.sql("SELECT value FROM forja_kv WHERE ns = 'studio' AND key = 'onboarding'")
+			.query(String.class)
+			.optional()
+			.map(v -> {
+				try {
+					return (Map<String, Object>) new LinkedHashMap<String, Object>(JSON.readValue(v, Map.class));
+				}
+				catch (RuntimeException ex) {
+					return null;
+				}
+			})
+			.orElse(null);
+	}
+
+	private void writeOnboarding(Map<String, Object> value) {
+		this.jdbc.sql("INSERT OR REPLACE INTO forja_kv(ns, key, value, updated_at) VALUES ('studio', 'onboarding', ?, ?)")
+			.params(JSON.writeValueAsString(value), System.currentTimeMillis())
+			.update();
+	}
+
 	// ---- what needs a look, with its fix ----
 
 	/** The workbench reads it every few seconds: the list is made again at most every 10 s, or after a fix. */

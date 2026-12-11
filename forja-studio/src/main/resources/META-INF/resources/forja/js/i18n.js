@@ -840,6 +840,9 @@ const PT = {
 	"See the error": "Ver o erro", "Pause": "Pausar", "See the models": "Ver os modelos", "See the last error": "Ver o último erro",
 	"Turn them into tests": "Virar testes", "Compare models": "Comparar modelos", "Adjust the limit": "Ajustar o limite",
 	"Create cases from the last conversations": "Criar casos das últimas conversas", "Confirm": "Confirmar",
+	"First success": "Primeiro sucesso", "Pick an agent": "Escolha um agente", "Change": "Trocar", "or a template": "ou um modelo pronto",
+	"Ask it something": "Pergunte algo", "Keep it as a test": "Guarde como teste", "Hide this": "Esconder",
+	"Ready: an agent, an answer and its first test": "Pronto: um agente, uma resposta e o primeiro teste", "Open the Crivo": "Abrir o Crivo",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -1016,6 +1019,7 @@ const PT_PATTERNS = [
 	[/^Switch (.+) from (\S+) to (\S+)\?$/, "Trocar $1 de $2 para $3?"],
 	[/^Create up to (\d+) cases from the last conversations of (.+)\?$/, "Criar até $1 casos das últimas conversas de $2?"],
 	[/^Raise the monthly limit of (.+) to US\$ (.+)\?$/, "Subir o limite mensal de $1 para US$ $2?"],
+	[/^Ask (\S+)$/, "Perguntar ao $1"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */

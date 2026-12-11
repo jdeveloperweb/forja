@@ -143,6 +143,53 @@ function advicePanel(items, reload) {
 	return panel(tr(`Needs a look · ${items.length}`), null, h("div", { class: "adv-list" }, items.map(row)));
 }
 
+/**
+ * The first success, for a Studio that never ran anything: pick an agent, ask it something, keep
+ * that as its first Crivo case. Each step ticks itself from the real data; it can be dismissed.
+ */
+function onboardCard(ob, agents, reload) {
+	if (!ob || !["active", "ready"].includes(ob.state)) return null;
+	const save = (body) => api.put("/onboarding", body).then(reload).catch((e) => toast(e.message, true));
+	if (ob.state === "ready") {
+		api.put("/onboarding", { state: "done" }).catch(() => {});
+		return h("section", { class: "card ob-card ob-ready" },
+			h("span", { class: "ob-check" }, icon("approve")),
+			h("b", {}, "Ready: an agent, an answer and its first test"),
+			h("span", { class: "grow" }),
+			ob.agent ? h("a", { class: "btn sm", href: `#/crivo/${encodeURIComponent(ob.agent)}` }, icon("crivo"), "Open the Crivo") : null);
+	}
+	const st = ob.steps || {};
+	const done = ["pick", "run", "test"].filter((k) => st[k]).length;
+	const agent = ob.agent || (agents.find((a) => a.name === "assistant") || agents[0])?.name;
+	const names = new Set(agents.map((a) => a.name));
+	const picks = ["assistant", "weatherman", "coder", "researcher"].filter((n) => names.has(n));
+	const step = (n, key, title, body, ready = true) => h("div", { class: "ob-step" + (st[key] ? " done" : ready ? " now" : " later") },
+		h("span", { class: "ob-num" }, st[key] ? icon("approve") : String(n)),
+		h("div", { class: "ob-body" }, h("b", {}, title), body));
+	const making = async (btn) => {
+		btn.disabled = true;
+		try { await api.post(`/crivo/${encodeURIComponent(ob.run.agent)}/cases`, { input: ob.run.input, tools: ob.run.tools || [] }); toast(tr("Case added")); reload(); }
+		catch (e) { btn.disabled = false; toast(e.message, true); }
+	};
+	return h("section", { class: "card ob-card" },
+		h("header", {},
+			h("h2", {}, "First success"),
+			h("span", { class: "ob-bar" }, h("i", { style: { width: `${(done / 3) * 100}%` } })),
+			h("span", { class: "ob-count" }, tr(`${done}/3`)),
+			h("span", { class: "grow" }),
+			h("button", { class: "btn sm ghost", title: "Hide this", onclick: () => save({ state: "dismissed" }) }, icon("x"))),
+		h("div", { class: "ob-steps" },
+			step(1, "pick", "Pick an agent", st.pick
+				? h("div", { class: "ob-do" }, h("code", {}, ob.agent), h("button", { class: "btn sm ghost", onclick: () => save({ agent: picks.find((p) => p !== ob.agent) || ob.agent }) }, "Change"))
+				: h("div", { class: "ob-do" }, picks.map((p) => h("button", { class: "chip", onclick: () => save({ agent: p }) }, p)),
+					h("a", { class: "small", href: "#/agent/new" }, "or a template"))),
+			step(2, "run", "Ask it something", h("div", { class: "ob-do" },
+				st.run ? h("span", { class: "small muted clip", title: ob.run?.input || "" }, clip(ob.run?.input, 42))
+					: h("button", { class: "btn sm" + (st.pick ? " primary" : ""), onclick: go(`#/play/agent/${encodeURIComponent(agent || "")}`, SHOWCASE[agent]?.ask || "What can you do?") }, icon("play"), tr(`Ask ${agent}`))), st.pick),
+			step(3, "test", "Keep it as a test", h("div", { class: "ob-do" },
+				h("button", { class: "btn sm" + (st.run ? " primary" : ""), disabled: !st.run || st.test ? true : null, onclick: (e) => making(e.currentTarget) }, icon("crivo"), "Make it a test")), st.run)));
+}
+
 function panel(title, link, ...body) {
 	return h("section", { class: "card dpanel" },
 		h("header", {}, h("h2", {}, title), link ? h("a", { href: link[0] }, link[1], icon("arrow")) : null),
@@ -169,7 +216,7 @@ export async function homeView() {
 	el.append(body, learn);
 
 	async function load() {
-		const [stats, live, runs, health, triggers, confirms, reco, pub, tools, sugg, advice] = await Promise.all([
+		const [stats, live, runs, health, triggers, confirms, reco, pub, tools, sugg, advice, ob] = await Promise.all([
 			api.get("/metrics?hours=24").catch(() => []),
 			api.get("/runs/live").catch(() => []),
 			api.get("/runs?limit=12").catch(() => []),
@@ -181,6 +228,7 @@ export async function homeView() {
 			api.get("/tools").catch(() => []),
 			api.get("/crivo-suggestions").catch(() => ({ total: 0, agents: {} })),
 			api.get("/advice").catch(() => []),
+			api.get("/onboarding").catch(() => null),
 		]);
 		const byAgent = Object.fromEntries((health.agents || []).map((a) => [a.agent, a]));
 		const model = stats.filter((s) => s.model !== "flow");
@@ -290,7 +338,7 @@ export async function homeView() {
 			h("a", { href: "#/flows" }, h("b", {}, String(flows.length)), h("span", {}, "flows")),
 			h("a", { href: "#/integrations" }, h("b", {}, "API"), h("span", {}, "connect"))));
 
-		body.replaceChildren(top,
+		body.replaceChildren(top, onboardCard(ob, agents, load) || "",
 			!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : "",
 			h("div", { class: "dash-grid" },
 				h("div", { class: "dash-main" }, advicePanel(advice, load) || "", agentsPanel, runsPanel, flowsPanel || ""),

@@ -1073,3 +1073,32 @@ pre.diff .del { background: color-mix(in srgb, #e03131 22%, transparent); text-d
 	.adv-text { flex-basis: calc(100% - 30px); flex-wrap: wrap; }
 	.adv-act { width: 100%; }
 }
+
+/* --- first success (workbench) --- */
+.ob-card { padding: 4px 0 12px; margin-bottom: 16px; border-color: var(--ember-soft); }
+.ob-card > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px 10px; }
+.ob-card > header h2 { font: 700 15px/1 var(--display); }
+.ob-card .grow { flex: 1; }
+.ob-bar { width: 120px; height: 6px; border-radius: 3px; background: var(--line-2); overflow: hidden; }
+.ob-bar i { display: block; height: 100%; background: var(--molten); border-radius: 3px; transition: width .4s; }
+.ob-count { font: 600 11.5px/1 var(--mono); color: var(--muted); }
+.ob-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 0 12px; }
+.ob-step { display: flex; gap: 10px; padding: 12px; border-radius: 10px; border: 1px solid var(--line-2); min-width: 0; }
+.ob-step.now { border-color: var(--ember); background: var(--ember-wash); }
+.ob-step.later { opacity: .6; }
+.ob-step.done { background: var(--ok-wash); border-color: transparent; }
+.ob-num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 700 12px/1 var(--mono); border: 1.5px solid var(--line); color: var(--muted); background: var(--surface); }
+.ob-step.now .ob-num { border-color: var(--ember); color: var(--ember); }
+.ob-step.done .ob-num { border-color: var(--ok); background: var(--ok); color: #fff; }
+.ob-num svg { width: 13px; height: 13px; }
+.ob-body { display: grid; gap: 8px; min-width: 0; flex: 1; }
+.ob-body > b { font-size: 13.5px; }
+.ob-do { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ob-do .clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.ob-ready { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--ok-wash); border-color: transparent; }
+.ob-check { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: #fff; }
+.ob-check svg { width: 13px; height: 13px; }
+@media (max-width: 760px) {
+	.ob-steps { grid-template-columns: 1fr; }
+	.ob-bar { width: 70px; }
+}
