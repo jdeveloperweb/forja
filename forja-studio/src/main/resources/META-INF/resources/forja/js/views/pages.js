@@ -125,8 +125,8 @@ export async function memoryView(name) {
 		h("p", { class: "lesson" }, "Long-term memory is a list of facts the agent saved with remember. Before each answer, the closest ones are recalled and given to the model. Edit or remove anything here: it is just rows in SQLite."),
 		spec?.memory?.longTerm === false ? h("p", { class: "muted" }, tr(`${agent} has long-term memory turned off. Turn it on in the Memory step of the builder.`)) : null,
 		h("div", { class: "row", style: { marginBottom: "12px" } }, text,
-			h("button", { class: "btn primary", onclick: add }, icon("plus"), "Add"),
-			h("button", { class: "btn danger ghost", onclick: clear }, icon("trash"), "Forget all")),
+			h("button", { need: "editor", class: "btn primary", onclick: add }, icon("plus"), "Add"),
+			h("button", { need: "admin", class: "btn danger ghost", onclick: clear }, icon("trash"), "Forget all")),
 		list);
 	text.addEventListener("keydown", (e) => e.key === "Enter" && add());
 
@@ -237,7 +237,7 @@ export async function crivoView(name) {
 	const yaml = h("textarea", { class: "input yaml", rows: 18, spellcheck: "false", style: { fontFamily: "var(--mono)", fontSize: "12.5px" } }, data.yaml || "");
 	const board = h("div");
 	const live = h("div", { class: "trace", style: { maxHeight: "340px", overflow: "auto" } });
-	const runBtn = h("button", { class: "btn primary", onclick: run }, icon("crivo"), "Run the Crivo");
+	const runBtn = h("button", { need: "editor", class: "btn primary", onclick: run }, icon("crivo"), "Run the Crivo");
 	let controller = null;
 	const hashParams = new URLSearchParams(location.hash.split("?")[1] || "");
 	const suggest = suggestionsBox(agent, async () => { yaml.value = (await api.get(`/crivo/${enc(agent)}`)).yaml || ""; });
@@ -261,7 +261,7 @@ export async function crivoView(name) {
 			h("div", {},
 				h("h4", { class: "eyebrow" }, "Test cases (YAML)"), yaml,
 				h("div", { class: "row", style: { marginTop: "8px" } },
-					h("button", { class: "btn", onclick: async () => { try { await api.put(`/crivo/${enc(agent)}`, { yaml: yaml.value }); toast("Saved"); } catch (e) { toast(e.message, true); } } }, icon("save"), "Save cases"),
+					h("button", { need: "editor", class: "btn", onclick: async () => { try { await api.put(`/crivo/${enc(agent)}`, { yaml: yaml.value }); toast("Saved"); } catch (e) { toast(e.message, true); } } }, icon("save"), "Save cases"),
 					h("span", { class: "small muted" }, "Tip: in the Playground, “Make it a test” turns a conversation into a case.")),
 				crivoGuide(agent))));
 
@@ -450,7 +450,7 @@ export async function dataView() {
 	const out = h("div", { class: "small muted" });
 	const item = (kind, title, sub) => h("div", { class: "list-item" }, swatch({ runs: "agent", memories: "memory", knowledge: "knowledge", crivo: "tools" }[kind]),
 		h("div", { class: "grow" }, h("b", {}, title), h("div", { class: "small muted" }, sub)),
-		h("button", { class: "btn danger", onclick: async () => {
+		h("button", { need: "admin", class: "btn danger", onclick: async () => {
 			const scope = kind === "knowledge" ? "all knowledge bases" : agent ? tr(`for ${agent}`) : "for every agent";
 			if (!confirm(tr(`Delete ${title.toLowerCase()} ${scope}? This cannot be undone.`))) return;
 			const r = await api.del(`/data/${kind}${agent && kind !== "knowledge" ? "?agent=" + enc(agent) : ""}`);
@@ -479,7 +479,7 @@ function bundleCard() {
 	const label = { new: "new", changed: "replaces the one here", same: "already the same" };
 
 	async function send(blob, apply) {
-		const res = await fetch(`api/bundle?apply=${apply}`, { method: "POST", headers: { "Content-Type": "application/zip" }, body: blob });
+		const res = await fetch(`api/bundle?apply=${apply}`, { method: "POST", headers: { "Content-Type": "application/zip", "X-Forja-Studio": "1" }, body: blob });
 		const data = await res.json().catch(() => null);
 		if (!res.ok) throw new Error((data && data.error) || `${res.status} ${res.statusText}`);
 		return data;
@@ -536,14 +536,14 @@ function bundleCard() {
 		h("p", { class: "small" }, "Agents shared by the community, with their tools and Crivo cases. You see what each one brings before anything is written."),
 		gallery,
 		h("h4", { class: "eyebrow", style: { marginTop: "16px" } }, "Import from a link"),
-		h("div", { class: "row" }, urlIn, h("button", { class: "btn", onclick: () => fromUrl(urlIn.value.trim()) }, icon("globe"), "Read")),
+		h("div", { class: "row" }, urlIn, h("button", { need: "admin", class: "btn", onclick: () => fromUrl(urlIn.value.trim()) }, icon("globe"), "Read")),
 		h("p", { class: "small muted" }, "A GitHub repository or folder, a zip, or a single agent YAML or TypeScript tool. From a terminal: ./forja.sh add <link>.")),
 	h("div", { class: "card pad bundle-card" },
 		h("h4", { class: "eyebrow" }, "Take everything somewhere else"),
 		h("p", { class: "small" }, "One zip with every agent, flow, tool (HTTP and TypeScript) and Crivo case. Use it to go from your computer to a server, or to keep a copy. Keys, conversations, memories and history stay here."),
 		h("div", { class: "row" },
 			h("a", { class: "btn primary", href: "api/bundle.zip", download: "" }, icon("save"), "Export everything"),
-			h("button", { class: "btn", onclick: () => { file.value = ""; file.click(); } }, icon("plus"), "Import a zip…"),
+			h("button", { need: "admin", class: "btn", onclick: () => { file.value = ""; file.click(); } }, icon("plus"), "Import a zip…"),
 			file),
 		h("p", { class: "small muted" }, "From a terminal: ./forja.sh export (and ./forja.sh import forja.zip on the server)."),
 		report));

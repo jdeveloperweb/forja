@@ -5,6 +5,7 @@ import { api } from "../api.js";
 import { h, icon, swatch, toast, fmtMs } from "../ui.js";
 import { refresh } from "../app.js";
 import { showRun } from "./pages.js";
+import { decisionText } from "./users.js";
 
 /** Five bars that show which parts an agent has: its anatomy at a glance. */
 function anatomy(a) {
@@ -230,6 +231,7 @@ export async function homeView() {
 			api.get("/advice").catch(() => []),
 			api.get("/onboarding").catch(() => null),
 		]);
+		const decided = await api.get("/decisions?limit=5").catch(() => []);
 		const byAgent = Object.fromEntries((health.agents || []).map((a) => [a.agent, a]));
 		const model = stats.filter((s) => s.model !== "flow");
 		const runs24 = model.reduce((n, s) => n + s.runs, 0);
@@ -248,9 +250,9 @@ export async function homeView() {
 				h("span", { class: "sys " + (o.ollama.reachable ? "ok" : "bad"), title: o.ollama.url }, o.ollama.reachable ? tr(`Ollama · ${local} models`) : "Ollama offline"),
 				hosted ? h("span", { class: "sys ok" }, tr(`${hosted} paid`)) : null,
 				h("span", { class: "grow" }),
-				h("a", { class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent"),
-				h("a", { class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
-				h("a", { class: "btn", href: "#/tool/new" }, icon("tools"), "New tool"),
+				h("a", { need: "editor", class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent"),
+				h("a", { need: "editor", class: "btn", href: "#/flow/new" }, icon("flow"), "New flow"),
+				h("a", { need: "editor", class: "btn", href: "#/tool/new" }, icon("tools"), "New tool"),
 				h("a", { class: "btn", href: "#/triggers" }, icon("clock"), "New trigger")),
 			h("div", { class: "dash-kpis sg-kpis" },
 				kpi(runs24, tr("runs in 24 h"), "#/metrics"),
@@ -316,10 +318,15 @@ export async function homeView() {
 				catch (e) { toast(e.message, true); row.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
 			};
 			row.append(h("div", { class: "row" },
-				h("button", { class: "btn sm primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
-				h("button", { class: "btn sm", onclick: () => answer(false) }, "Decline")));
+				h("button", { need: "approver", class: "btn sm primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
+				h("button", { need: "approver", class: "btn sm", onclick: () => answer(false) }, "Decline")));
 			return row;
 		}))) : null;
+
+		const decidedPanel = decided.length ? panel("Answered lately", null, h("div", { class: "dlist" }, decided.map((d) =>
+			h("div", { class: "us-decrow" }, h("i", { class: d.approved ? "yes" : "no" }),
+				h("div", {}, h("b", {}, d.subject || "–"), h("small", {}, decisionText(d), d.agent ? tr(` · ${d.agent}`) : ""),
+					d.comment ? h("small", { class: "muted" }, d.comment) : null))))) : null;
 
 		const next = triggers.filter((t) => t.enabled).sort((a, b) => (a.next || Infinity) - (b.next || Infinity)).slice(0, 5);
 		const trigPanel = panel("Triggers", ["#/triggers", tr(`all ${triggers.length}`)],
@@ -342,7 +349,7 @@ export async function homeView() {
 			!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : "",
 			h("div", { class: "dash-grid" },
 				h("div", { class: "dash-main" }, advicePanel(advice, load) || "", agentsPanel, runsPanel, flowsPanel || ""),
-				h("div", { class: "dash-side" }, confirmPanel || "", livePanel, trigPanel, stockPanel)));
+				h("div", { class: "dash-side" }, confirmPanel || "", decidedPanel || "", livePanel, trigPanel, stockPanel)));
 	}
 
 	await load();
@@ -386,10 +393,10 @@ export async function agentsView() {
 	const [reco, pub] = await Promise.all([api.get("/crivo/recommendations").catch(() => ({})), api.get("/agents-published").catch(() => ({}))]);
 	return { el: h("div", { class: "page" },
 		pageHead("Agents", "Agents", "Each agent is a model with a job: its instructions, its memory, the tools it may use and the team it can call. It decides the steps by itself. Try it in the Playground, then plug it in anywhere.",
-			h("a", { class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent")),
+			h("a", { need: "editor", class: "btn hot", href: "#/agent/new" }, icon("plus"), "New agent")),
 		h("div", { class: "rack" },
 			agents.map((a) => agentCard(a, { reco, pub })),
-			h("a", { class: "card unit new", href: "#/agent/new" }, h("span", { class: "plus" }, icon("plus")), h("h3", {}, "New agent"), h("p", {}, "Start from a template, then snap on a brain, memory, tools and a team."))),
+			h("a", { need: "editor", class: "card unit new", href: "#/agent/new" }, h("span", { class: "plus" }, icon("plus")), h("h3", {}, "New agent"), h("p", {}, "Start from a template, then snap on a brain, memory, tools and a team."))),
 		dropBar(agents)) };
 }
 
@@ -398,8 +405,8 @@ export async function flowsView() {
 	const flows = o.flows || [];
 	return { el: h("div", { class: "page" },
 		pageHead("Flows", "Flows", "A flow lines agents up in an order you choose: one after the other, several at once, and you approving before it goes on. Use it when the process is known and has to come out the same way every time.",
-			h("a", { class: "btn hot", href: "#/flow/new" }, icon("flow"), "New flow")),
+			h("a", { need: "editor", class: "btn hot", href: "#/flow/new" }, icon("flow"), "New flow")),
 		h("div", { class: "rack" },
 			flows.map(flowCard),
-			h("a", { class: "card unit new", href: "#/flow/new" }, h("span", { class: "plus" }, icon("flow")), h("h3", {}, "New flow"), h("p", {}, "Line agents up one after the other, side by side, with you approving in the middle.")))) };
+			h("a", { need: "editor", class: "card unit new", href: "#/flow/new" }, h("span", { class: "plus" }, icon("flow")), h("h3", {}, "New flow"), h("p", {}, "Line agents up one after the other, side by side, with you approving in the middle.")))) };
 }

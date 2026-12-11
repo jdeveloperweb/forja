@@ -78,6 +78,13 @@ public class StudioApi {
 	@org.springframework.beans.factory.annotation.Autowired
 	private org.springframework.core.env.Environment env;
 
+	/** Who answered each approval, and the audit trail (absent when the Studio is used without its guard). */
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private Decisions decisions;
+
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private Audit audit;
+
 	private final AgentExport export;
 
 	private final Bundle bundle;
@@ -338,15 +345,38 @@ public class StudioApi {
 			.toList();
 	}
 
+	/** Answers an action waiting for a "yes"; the answer says who gave it and when. */
 	@PostMapping("/confirmations/{id}")
 	public Map<String, Object> confirm(@PathVariable String id, @RequestBody Map<String, Object> body) {
-		return Map.of("result", this.runner.confirm(id, Boolean.TRUE.equals(body.get("approved"))));
+		boolean approved = Boolean.TRUE.equals(body.get("approved"));
+		var pending = this.confirmations.list().stream().filter(p -> p.id().equals(id)).findFirst();
+		String result = this.runner.confirm(id, approved);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("result", result);
+		if (this.decisions != null) {
+			Principal who = Principal.current();
+			Decisions.Decision d = this.decisions.record(id, "confirm", pending.map(Confirmations.Pending::agent).orElse(""),
+					pending.map(Confirmations.Pending::tool).orElse(""), approved, who, null);
+			this.audit.record(who, approved ? "confirm.approved" : "confirm.declined", d.subject(), d.agent(), null);
+			out.put("by", d.by());
+			out.put("at", d.at());
+		}
+		return out;
 	}
 
 	@PostMapping("/approvals/{id}")
 	public Map<String, Object> approve(@PathVariable String id, @RequestBody Map<String, Object> body) {
-		return Map.of("answered", this.runner.approve(id, Boolean.TRUE.equals(body.get("approved")),
-				body.get("comment") == null ? "" : String.valueOf(body.get("comment"))));
+		boolean approved = Boolean.TRUE.equals(body.get("approved"));
+		String comment = body.get("comment") == null ? "" : String.valueOf(body.get("comment"));
+		Principal who = Principal.current();
+		String step = this.decisions == null ? "" : this.runner.approvalLabel(id);
+		boolean answered = this.runner.approve(id, approved, comment, who == null ? "" : who.name());
+		if (answered && this.decisions != null) {
+			Decisions.Decision d = this.decisions.record(id, "step", "", step, approved, who, comment);
+			this.audit.record(who, approved ? "step.approved" : "step.rejected", step, comment.isBlank() ? null : comment, null);
+			return Map.of("answered", true, "by", d.by(), "at", d.at());
+		}
+		return Map.of("answered", answered);
 	}
 
 	@DeleteMapping("/agents/{name}/sessions/{session}")

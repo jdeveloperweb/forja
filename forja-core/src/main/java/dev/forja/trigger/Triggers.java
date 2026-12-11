@@ -96,6 +96,10 @@ public class Triggers implements AutoCloseable {
 
 	private final Map<String, ZonedDateTime> nextFire = new ConcurrentHashMap<>();
 
+	/** Told each time a trigger fires (the audit trail listens). */
+	private volatile java.util.function.Consumer<Trigger> onFire = t -> {
+	};
+
 	private final Map<String, Fired> lastFired = new ConcurrentHashMap<>();
 
 	public Triggers(Path dir, AgentRunner runner) {
@@ -195,12 +199,24 @@ public class Triggers implements AutoCloseable {
 		}
 	}
 
+	/** Called each time a trigger fires, before its run starts. */
+	public void onFire(java.util.function.Consumer<Trigger> listener) {
+		this.onFire = listener == null ? t -> {
+		} : listener;
+	}
+
 	/**
 	 * Runs a trigger now, in the background, with {@code body} for {@code {{body}}}.
 	 *
 	 * @return the run id
 	 */
 	public String fire(Trigger t, String body) {
+		try {
+			this.onFire.accept(t);
+		}
+		catch (RuntimeException ex) {
+			// a listener never stops a trigger
+		}
 		String text = fill(t.text() == null || t.text().isBlank() ? "{{body}}" : t.text(), body);
 		AgentRunner.Request request = t.flow() != null && !t.flow().isBlank()
 				? new AgentRunner.Request(null, t.flow(), null, text, List.of(), null, "trigger:" + t.name())

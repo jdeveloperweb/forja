@@ -1,10 +1,12 @@
-import { tExact } from "./i18n.js";
+import { tExact, t as tr } from "./i18n.js";
+import { can, role, ROLE_LABEL } from "./access.js";
 
 // Tiny DOM helpers and the icon set (stroke icons, 24px grid).
+// need: "editor" (or approver, admin) on a button: greyed out with a hint for a role below it.
 export function h(tag, attrs = {}, ...children) {
 	const el = document.createElement(tag);
 	for (const [k, v] of Object.entries(attrs || {})) {
-		if (v === undefined || v === null || v === false) continue;
+		if (v === undefined || v === null || v === false || k === "need") continue;
 		if (k === "class") el.className = v;
 		else if (k === "style" && typeof v === "object") { for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith("--")) el.style.setProperty(sk, sv); else el.style[sk] = sv; } }
 		else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
@@ -15,6 +17,18 @@ export function h(tag, attrs = {}, ...children) {
 		if (c === undefined || c === null || c === false) continue;
 		el.append(c instanceof Node ? c : document.createTextNode(typeof c === "string" ? tExact(c) : String(c)));
 	}
+	if (attrs && attrs.need && !can(attrs.need)) lock(el, attrs.need);
+	return el;
+}
+
+/** What a role below `need` sees: the control is there, greyed out, and says why. */
+export function lock(el, need) {
+	el.classList.add("us-locked");
+	el.setAttribute("aria-disabled", "true");
+	el.title = tr(`Your role (${tExact(ROLE_LABEL[role()])}) cannot do this: it needs ${tExact(ROLE_LABEL[need])}`);
+	if ("disabled" in el) el.disabled = true;
+	if (el.tagName === "A") el.removeAttribute("href");
+	el.addEventListener("click", (e) => { e.preventDefault(); e.stopImmediatePropagation(); }, true);
 	return el;
 }
 
@@ -53,6 +67,7 @@ const P = {
 	globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
 	arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
 	clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+	audit: '<path d="M9 3h6v3H9z"/><path d="M7 4.5H5V21h14V4.5h-2"/><path d="M8.5 11h7M8.5 15h4.5"/>',
 	fire: '<path d="M12 22c4 0 7-3 7-7 0-5-5-8-5-12-3 2-4 5-4 7-1-1-2-2-2-4-2 2-3 5-3 9 0 4 3 7 7 7z"/>',
 };
 

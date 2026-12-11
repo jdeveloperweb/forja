@@ -1,6 +1,7 @@
 // The x-ray of a run: every step, who did it, how long it took, and what got repaired.
 import { t as tr } from "./i18n.js";
 import { h, icon, fmtMs, COLORS } from "./ui.js";
+import { fillDecisions, actorName, hhmm } from "./views/users.js";
 
 const ICON = {
 	"route": "route", "memory.recalled": "memory", "model.started": "model", "model.completed": "model",
@@ -62,9 +63,9 @@ export function traceLine(e, top) {
 		case "tool.completed": body = [tr(`${d.name} → `), h("small", {}, fmtMs(d.ms)), h("pre", {}, short(d.result, 600))]; kind = blockKind(d.block); break;
 		case "tool.failed": body = tr(`${d.name} failed: ${d.error}`); kind = "tools"; cls = "fail"; break;
 		case "repair": body = [h("b", {}, "repaired "), tr(d.detail || ""), d.dropped ? h("details", {}, h("summary", { class: "small muted" }, "what was dropped"), h("pre", {}, d.dropped)) : null]; kind = "tools"; cls = "repair"; break;
-		case "confirm.required": body = [h("b", {}, "waiting for your approval: "), tr(`${d.tool} ${short(d.arguments, 200)}`)]; kind = "approve"; cls = "repair"; break;
+		case "confirm.required": body = [h("b", {}, "waiting for your approval: "), tr(`${d.tool} ${short(d.arguments, 200)}`), d.id ? h("small", { class: "us-dec", "data-decision": d.id }) : null]; kind = "approve"; cls = "repair"; if (d.id) fillDecisions(); break;
 		case "approve.required": body = [h("b", {}, "waiting for your approval at "), d.step]; kind = "approve"; cls = "repair"; break;
-		case "approve.answered": body = tr(`${d.approved ? "approved" : "rejected"} ${d.comment ? "· " + d.comment : ""}`); kind = "approve"; break;
+		case "approve.answered": body = [tr(`${d.approved ? "approved" : "rejected"} ${d.comment ? "· " + d.comment : ""}`), d.by ? h("small", { class: "us-dec " + (d.approved ? "yes" : "no") }, tr(`by ${actorName(d.by)} at ${hhmm(d.at)}`)) : null]; kind = "approve"; break;
 		case "step.started": body = [h("b", {}, tr(`step ${d.step}`)), tr(` → ${d.agent}`)]; kind = "agent"; break;
 		case "step.completed": body = [tr(`step ${d.step} done`), h("pre", {}, short(d.output, 400))]; kind = "agent"; break;
 		case "mcp.error": body = tr(`MCP ${d.server} unavailable: ${d.error}`); kind = "mcp"; cls = "fail"; break;

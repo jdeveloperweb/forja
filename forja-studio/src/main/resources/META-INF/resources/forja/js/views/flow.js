@@ -56,9 +56,9 @@ export async function flowView(name) {
 			h("a", { class: "btn ghost", href: "#/flows" }, "←"), swatch("flow"), h("div", { class: "where" }, h("div", { class: "eyebrow" }, "Flow"), titleEl), dirtyEl,
 			h("span", { class: "muted small" }, "Steps run in order. Pull a wire from a step's dot to another to move it right after."),
 			h("div", { style: { flex: 1 } }),
-			original ? h("button", { class: "btn danger ghost", onclick: del }, icon("trash")) : null,
+			original ? h("button", { need: "editor", class: "btn danger ghost", onclick: del }, icon("trash")) : null,
 			h("button", { class: "btn", onclick: async () => { if (dirty) await save(); location.hash = `#/play/flow/${encodeURIComponent(flow.name)}`; } }, icon("play"), "Run"),
-			h("button", { class: "btn primary", onclick: save }, icon("save"), "Save")),
+			h("button", { need: "editor", class: "btn primary", onclick: save }, icon("save"), "Save")),
 		palette, canvas.el, inspector);
 
 	function changed() { dirty = true; render(); }
@@ -103,7 +103,7 @@ export async function flowView(name) {
 			it.addEventListener("click", () => add({ type: "agent", name: a.name }));
 			palette.append(it);
 		}
-		palette.append(h("a", { class: "btn", href: "#/agent/new", style: { margin: "4px 0 10px" } }, icon("plus"), "New agent"));
+		palette.append(h("a", { need: "editor", class: "btn", href: "#/agent/new", style: { margin: "4px 0 10px" } }, icon("plus"), "New agent"));
 		palette.append(h("h4", { class: "eyebrow" }, "Control"));
 		for (const [type, title, sub] of [["approve", "You approve", "the flow waits for your yes"], ["parallel", "Side by side", "several agents at once, answers joined"]]) {
 			const it = draggable(h("div", { class: "pal-item" }, swatch(type), h("div", { class: "txt" }, h("b", {}, title), h("small", {}, sub)), h("span", { class: "grip" }, "⋮⋮")), { type }, type);

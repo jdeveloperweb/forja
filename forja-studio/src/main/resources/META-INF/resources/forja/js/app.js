@@ -1,6 +1,8 @@
 // Forja Studio: shell, routing and shared state.
 import { t as tr, lang, setLang, LANGS } from "./i18n.js";
-import { api } from "./api.js";
+import { api, onAuth } from "./api.js";
+import { me, setMe, can } from "./access.js";
+import { loginScreen, passwordScreen, meBox, usersView, auditView } from "./views/users.js";
 import { h, icon, mark } from "./ui.js";
 import { homeView, agentsView, flowsView } from "./views/home.js";
 import { agentView } from "./views/agent.js";
@@ -52,13 +54,17 @@ const NAV = [
 	["#/models", "model", "Models & keys"],
 	["#/integrations", "plug", "Integrations"],
 	["#/data", "data", "Data"],
+	["Team", null, null, "admin"],
+	["#/users", "team", "Users", "admin"],
+	["#/audit", "audit", "Audit trail", "admin"],
 ];
 
 function renderNav(hash) {
 	const nav = document.getElementById("nav");
 	nav.innerHTML = "";
-	for (const [href, ic, label] of NAV) {
-		if (!ic) { nav.append(h("div", { class: "grp" }, href)); continue; }
+	for (const [href, ic, label, need] of NAV) {
+		if (need === "admin" && !can("admin")) continue;
+		if (!label) { nav.append(h("div", { class: "grp" }, href)); continue; }
 		const on = href === "#/" ? hash === "#/" : href === "#/agents" ? hash.startsWith("#/agent") : href === "#/flows" ? hash.startsWith("#/flow")
 			: href === "#/tools" ? hash.startsWith("#/tool") || hash.startsWith("#/script") : hash.startsWith(href);
 		nav.append(h("a", { href, class: on ? "on" : "", title: tr(label) }, icon(ic), h("span", {}, label),
@@ -103,6 +109,8 @@ async function route() {
 		case "script": view = scriptView(decodeURIComponent(clean(a))); break;
 		case "data": view = dataView(); break;
 		case "triggers": view = triggersView(decodeURIComponent(clean(a))); break;
+		case "users": view = usersView(); break;
+		case "audit": view = auditView(); break;
 		default: view = homeView();
 	}
 	const v = await view;
@@ -112,6 +120,7 @@ async function route() {
 
 /** Lights the Playground in the menu while runs are going, wherever you are in the Studio. */
 async function pulse() {
+	if (!me.user || me.user.mustChange) return; // the login screen is up: nothing to light
 	try {
 		const live = await api.get("/runs/live");
 		const el = document.getElementById("heat");
@@ -145,4 +154,20 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("hashchange", route);
 document.getElementById("menu").addEventListener("click", () => document.getElementById("side").classList.toggle("open"));
-route();
+
+/** Who is here first: the login screen when the Studio asks for one, then the pages. */
+async function start() {
+	try { setMe(await api.get("/auth/me")); }
+	catch { /* an older server or one that is down: the pages say it */ }
+	onAuth.lost = (data) => {
+		if (document.querySelector(".us-screen")) return;
+		if (data?.code === "password-change") passwordScreen(true);
+		else api.get("/auth/me").then((m) => { setMe(m); loginScreen(); }).catch(() => loginScreen());
+	};
+	if (!me.user && me.mode !== "open") { loginScreen(); return; }
+	if (me.user?.mustChange) { passwordScreen(true); return; }
+	const box = meBox();
+	if (box) document.querySelector(".side .foot").before(box);
+	route();
+}
+start();

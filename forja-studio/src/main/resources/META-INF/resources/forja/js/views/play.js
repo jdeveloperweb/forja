@@ -2,6 +2,7 @@
 import { t as tr } from "../i18n.js";
 import { api, stream } from "../api.js";
 import { h, icon, swatch, toast, fmtMs, COLORS } from "../ui.js";
+import { decisionText, fillDecisions } from "./users.js";
 import { createCanvas, agentLayout } from "../canvas.js";
 import { store, refresh } from "../app.js";
 import { agentBlocks, loopStrip } from "./agent.js";
@@ -136,7 +137,7 @@ export async function playView(kind, name) {
 	const preset = sessionStorage.getItem("forja.ask");
 	if (preset) { input.value = preset; sessionStorage.removeItem("forja.ask"); }
 	const thumbs = h("div", { class: "thumbs" });
-	const sendBtn = h("button", { class: "btn primary", title: "Send (Enter)" }, icon("send"));
+	const sendBtn = h("button", { need: "editor", class: "btn primary", title: "Send (Enter)" }, icon("send"));
 	const file = h("input", { type: "file", accept: "image/*", multiple: true });
 	const attach = !isFlow ? h("label", { class: "btn attach", title: spec.models.vision ? tr(`Attach an image (${spec.models.vision} looks at it)`) : "Attach an image (add a vision model to the agent to use it)" }, icon("clip"), file) : null;
 
@@ -556,14 +557,15 @@ export async function playView(kind, name) {
 			card.querySelectorAll("button").forEach((b) => (b.disabled = true));
 			try {
 				const r = await api.post(`/confirmations/${d.id}`, { approved });
-				card.append(h("div", { class: "small" }, approved ? "Done: " : "Declined. ", h("span", { class: "mono" }, String(r.result ?? ""))));
+				card.append(h("div", { class: "small" }, approved ? "Done: " : "Declined. ", h("span", { class: "mono" }, String(r.result ?? ""))),
+					r.by ? h("div", { class: "small us-dec " + (approved ? "yes" : "no") }, decisionText({ by: r.by, at: r.at, approved })) : null);
 			}
 			catch (e) { toast(e.message, true); }
 		};
 		card.append(h("div", { class: "row" },
-			h("button", { class: "btn primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
-			h("button", { class: "btn", onclick: () => answer(false) }, "Decline")));
-		if (!open) closeCard(card, "Answered.");
+			h("button", { need: "approver", class: "btn primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
+			h("button", { need: "approver", class: "btn", onclick: () => answer(false) }, "Decline")));
+		if (!open) { closeCard(card, "Answered."); card.append(h("div", { class: "small us-dec", "data-decision": d.id })); fillDecisions(); }
 		return card;
 	}
 
@@ -575,12 +577,15 @@ export async function playView(kind, name) {
 			comment);
 		const answer = async (approved) => {
 			card.querySelectorAll("button, input").forEach((b) => (b.disabled = true));
-			try { await api.post(`/approvals/${d.id}`, { approved, comment: comment.value }); }
+			try {
+				const r = await api.post(`/approvals/${d.id}`, { approved, comment: comment.value });
+				if (r.by) card.append(h("div", { class: "small us-dec " + (approved ? "yes" : "no") }, decisionText({ by: r.by, at: r.at, approved })));
+			}
 			catch (e) { toast(e.message, true); }
 		};
 		card.append(h("div", { class: "row" },
-			h("button", { class: "btn primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
-			h("button", { class: "btn danger", onclick: () => answer(false) }, "Stop here")));
+			h("button", { need: "approver", class: "btn primary", onclick: () => answer(true) }, icon("approve"), "Approve"),
+			h("button", { need: "approver", class: "btn danger", onclick: () => answer(false) }, "Stop here")));
 		return card;
 	}
 

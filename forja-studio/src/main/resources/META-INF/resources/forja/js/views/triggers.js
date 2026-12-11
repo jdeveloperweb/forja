@@ -33,7 +33,7 @@ export async function triggersView(name) {
 	el.append(h("div", { class: "page-head" },
 		h("div", { class: "grow" }, h("div", { class: "eyebrow" }, "Triggers"), h("h1", {}, "Run on its own"),
 			h("p", { class: "lede" }, "An agent or a flow that starts by itself: on a schedule (every weekday at 8, every hour…) or when another system calls its webhook, with the request body as the message. The runs show up in Metrics like any other.")),
-		h("button", { class: "btn hot", onclick: () => edit(null) }, icon("plus"), "New trigger")),
+		h("button", { need: "editor", class: "btn hot", onclick: () => edit(null) }, icon("plus"), "New trigger")),
 	editor, list);
 
 	async function load() {
@@ -55,7 +55,7 @@ export async function triggersView(name) {
 			h("div", { class: "foot" },
 				h("button", { class: "btn ghost", onclick: () => edit(t) }, "Edit"),
 				h("span", { class: "grow" }),
-				h("button", { class: "btn", onclick: () => runNow(t) }, icon("play"), "Run now"))))));
+				h("button", { need: "editor", class: "btn", onclick: () => runNow(t) }, icon("play"), "Run now"))))));
 		return triggers;
 	}
 
@@ -67,7 +67,7 @@ export async function triggersView(name) {
 			body = v;
 		}
 		try {
-			const res = await fetch(`api/triggers/${enc(t.name)}/run`, { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+			const res = await fetch(`api/triggers/${enc(t.name)}/run`, { method: "POST", headers: { "Content-Type": "text/plain", "X-Forja-Studio": "1" }, body });
 			const data = await res.json();
 			if (!res.ok) throw new Error(data.error || res.statusText);
 			toast(tr("Started: follow it in Metrics"));
@@ -105,8 +105,8 @@ export async function triggersView(name) {
 				"What the agent receives. {{body}} is the webhook's body, {{date}} today's date, {{now}} date and time. Empty = the body as it came."),
 			h("label", { class: "toggle field" }, h("input", { type: "checkbox", checked: d.enabled ? "checked" : null, onchange: (e) => { d.enabled = e.target.checked; } }), "On"),
 			h("div", { class: "row", style: { gap: "8px", marginTop: "10px" } },
-				h("button", { class: "btn primary", onclick: save }, icon("save"), "Save"),
-				isNew ? null : h("button", { class: "btn danger ghost", onclick: del }, icon("trash"), "Delete")));
+				h("button", { need: "editor", class: "btn primary", onclick: save }, icon("save"), "Save"),
+				isNew ? null : h("button", { need: "editor", class: "btn danger ghost", onclick: del }, icon("trash"), "Delete")));
 		renderSched();
 		editor.replaceChildren(box);
 		box.scrollIntoView({ behavior: "smooth", block: "start" });

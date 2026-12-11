@@ -284,8 +284,8 @@ export async function toolView(name, params) {
 			h("a", { class: "btn ghost", href: "#/tools" }, "←"),
 			h("div", { class: "grow" }, h("div", { class: "eyebrow" }, "Tool · HTTP"), h("h1", {}, isNew ? "New tool" : spec.name)),
 			status,
-			original ? h("button", { class: "btn danger ghost", onclick: del, title: "Delete" }, icon("trash")) : null,
-			h("button", { class: "btn primary", onclick: save }, icon("save"), "Save")),
+			original ? h("button", { need: "editor", class: "btn danger ghost", onclick: del, title: "Delete" }, icon("trash")) : null,
+			h("button", { need: "editor", class: "btn primary", onclick: save }, icon("save"), "Save")),
 		isNew ? h("div", {}, h("div", { class: "eyebrow", style: { marginBottom: "8px" } }, "Start from"), templates) : null,
 		h("div", { class: "tool-grid" },
 			h("div", { class: "card pad" }, form),
@@ -350,7 +350,7 @@ function profileEditor(name, prof, done) {
 		lab("Keep in memory", inp("keepAlive", { placeholder: "e.g. 30m, 24h, -1" }), "How long Ollama keeps it loaded after the last use."),
 		lab("Notes", inp("notes", { placeholder: "e.g. good with tools, slow on long texts" })),
 		h("div", { class: "row", style: { gap: "8px", marginTop: "12px" } },
-			h("button", { class: "btn primary", onclick: save }, icon("save"), "Save"),
+			h("button", { need: "editor", class: "btn primary", onclick: save }, icon("save"), "Save"),
 			h("button", { class: "btn ghost", onclick: () => close() }, "Cancel"))));
 }
 
@@ -423,9 +423,9 @@ async function hostedModels() {
 				lab("US$ per million tokens out", h("input", { class: "input", type: "number", step: "0.01", value: draft.priceOut ?? "", oninput: (e) => { draft.priceOut = e.target.value === "" ? null : parseFloat(e.target.value); } }))),
 			h("p", { class: "muted small" }, "With prices, every run shows what it cost. Check them on the provider's page: they change."),
 			h("div", { class: "row" },
-				!isNew ? h("button", { class: "btn danger ghost", onclick: async () => { if (!confirm(tr(`Remove ${p.name}? Agents using its models stop working.`))) return; await api.del(`/providers/${enc(p.name)}`); await reload(); } }, icon("trash"), "Remove") : null,
+				!isNew ? h("button", { need: "admin", class: "btn danger ghost", onclick: async () => { if (!confirm(tr(`Remove ${p.name}? Agents using its models stop working.`))) return; await api.del(`/providers/${enc(p.name)}`); await reload(); } }, icon("trash"), "Remove") : null,
 				h("span", { class: "grow" }),
-				h("button", { class: "btn primary", onclick: async () => { try { await saveDraft(true); } catch (e) { toast(e.message, true); } } }, icon("save"), "Save")));
+				h("button", { need: "admin", class: "btn primary", onclick: async () => { try { await saveDraft(true); } catch (e) { toast(e.message, true); } } }, icon("save"), "Save")));
 		async function saveDraft(close) {
 			const saved = await api.put(`/providers/${enc(p?.name || draft.name)}`, draft);
 			draft.apiKey = "";
@@ -455,12 +455,12 @@ async function keysPanel() {
 			h("tbody", {}, keys.map((k) => h("tr", {},
 				h("td", { class: "mono" }, h("b", {}, k.name)), h("td", { class: "mono muted" }, k.masked),
 				h("td", { class: "small muted" }, new Date(k.updatedAt).toLocaleString()),
-				h("td", { class: "num" }, h("button", { class: "btn ghost sm danger", onclick: async () => { if (!confirm(tr(`Delete ${k.name}?`))) return; await api.del(`/secrets/${enc(k.name)}`); location.reload(); } }, icon("trash")))))))
+				h("td", { class: "num" }, h("button", { need: "admin", class: "btn ghost sm danger", onclick: async () => { if (!confirm(tr(`Delete ${k.name}?`))) return; await api.del(`/secrets/${enc(k.name)}`); location.reload(); } }, icon("trash")))))))
 			: h("div", { class: "empty" }, "No keys yet.")),
 		h("div", { class: "card pad", style: { marginTop: "14px" } },
 			h("b", {}, "Add a key"),
 			h("div", { class: "row", style: { marginTop: "10px" } }, name, value,
-				h("button", { class: "btn primary", onclick: async () => {
+				h("button", { need: "admin", class: "btn primary", onclick: async () => {
 					try { await api.put(`/secrets/${enc(name.value.trim())}`, { value: value.value }); toast(tr(`${name.value} saved`)); location.reload(); }
 					catch (e) { toast(e.message, true); }
 				} }, icon("save"), "Save"))));
