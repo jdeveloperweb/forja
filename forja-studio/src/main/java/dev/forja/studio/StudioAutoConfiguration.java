@@ -24,7 +24,7 @@ import dev.forja.config.ForjaAutoConfiguration;
  */
 @AutoConfiguration(after = ForjaAutoConfiguration.class)
 @ConditionalOnProperty(name = "forja.studio.enabled", havingValue = "true", matchIfMissing = true)
-@Import({ StudioApi.class, KitApi.class, ScriptApi.class, OpenAiCompatApi.class, AnthropicCompatApi.class, OpsApi.class })
+@Import({ StudioApi.class, KitApi.class, ScriptApi.class, OpenAiCompatApi.class, AnthropicCompatApi.class, OpsApi.class, PlayApi.class })
 public class StudioAutoConfiguration {
 
 	private static final Log log = LogFactory.getLog(StudioAutoConfiguration.class);

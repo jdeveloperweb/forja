@@ -9,6 +9,8 @@ import { createTrack } from "../track.js";
 import { traceLine, metaLine, usd } from "../trace.js";
 import { SHOWCASE } from "./home.js";
 import { renderInto } from "../md.js";
+import { createPhase, progress } from "../phase.js";
+import { createCompare } from "./compare.js";
 
 const newSession = () => "s-" + Math.random().toString(36).slice(2, 10);
 const short = (v, n = 90) => { const x = String(v ?? "").replace(/\s+/g, " ").trim(); return x.length > n ? x.slice(0, n) + "…" : x; };
@@ -161,7 +163,23 @@ export async function playView(kind, name) {
 			others.map((m) => h("option", { value: m.name }, m.name + (m.provider ? tr(" · paid") : "")))),
 		h("small", {}, "only for this test: the agent stays as it is")) : null;
 
-	const chat = h("section", { class: "play-chat" }, header, lab, msgs, thumbs,
+	// ---------- compare: the same question to 2 or 3 models, side by side ----------
+	const compare = lab ? createCompare(spec, [{ name: spec.models.chat, own: true }, ...others], makeTest) : null;
+	const modeKey = `forja.comparing.${spec.name}`;
+	let comparing = false;
+	const compareBtn = compare ? h("button", { class: "btn pgx-toggle", title: "Send the same question to 2 or 3 models, side by side", onclick: () => setComparing(!comparing) }, icon("metrics"), h("span", {}, "Compare")) : null;
+	if (compareBtn) header.insertBefore(compareBtn, header.lastChild);
+	function setComparing(on) {
+		if (running || !compare) return;
+		comparing = on;
+		compareBtn.classList.toggle("on", on);
+		el.classList.toggle("pgx-comparing", on);
+		input.placeholder = on ? tr("One question for every model…") : tr(`Message ${spec.name}…`);
+		if (on) localStorage.setItem(modeKey, "1"); else localStorage.removeItem(modeKey);
+		input.focus();
+	}
+
+	const chat = h("section", { class: "play-chat" }, header, lab, compare?.pick, msgs, compare?.board, thumbs,
 		h("div", { class: "composer" }, attach, input, sendBtn));
 
 	file?.addEventListener("change", async () => {
@@ -184,6 +202,7 @@ export async function playView(kind, name) {
 
 	async function cancel() {
 		if (!running) return;
+		if (running.compare) { await compare.cancel(); return; }
 		if (running.runId) await api.post(`/runs/${running.runId}/cancel`).catch(() => null);
 		running.controller.abort();
 	}
@@ -216,7 +235,8 @@ export async function playView(kind, name) {
 		const summary = h("summary", {}, live ? h("span", { class: "live" }) : null, h("span", {}, "x-ray of this answer"));
 		const details = h("details", { class: "xray" }, summary, traceBox);
 		const asks = h("div");
-		const bot = h("div", { class: "msg bot" + (live ? "" : " past") }, details, asks, answer);
+		const wait = live ? waitPanel(tag || (isFlow ? "flow" : spec.models?.chat)) : null;
+		const bot = h("div", { class: "msg bot" + (live ? "" : " past") }, details, asks, wait?.el, answer);
 		msgs.append(bot);
 		scroll();
 
@@ -246,6 +266,7 @@ export async function playView(kind, name) {
 			const d = e.data || {};
 			const t = e.t || 0;
 			if (live) base = Math.min(base, Date.now() - t);
+			wait?.on(e);
 			const line = traceLine(e, spec.name);
 			if (line) { traceBox.append(line); if (live) scroll(); }
 			const sub = !isFlow && d.agent && d.agent !== spec.name; // a teammate is working
@@ -335,7 +356,61 @@ export async function playView(kind, name) {
 					summary.replaceChildren(h("span", {}, tr(`x-ray · ${traceBox.children.length} events · ${fmtMs(d.durationMs)}`)));
 					break;
 			}
+			if (wait && !finished && wait.text) status(tr(wait.text));
 		};
+
+		/**
+		 * The waiting panel: what the run is doing now, in a few words, and how long it has
+		 * been against how long this agent usually takes on this model.
+		 */
+		function waitPanel(model) {
+			const phase = createPhase(isFlow ? null : spec.name);
+			const text = h("b", { class: "pgx-ph-text" }, "getting ready");
+			const clock = h("span", { class: "pgx-ph-clock" });
+			const fill = h("i");
+			const bar = h("div", { class: "pgx-bar" }, fill);
+			const note = h("small", { class: "pgx-ph-note" });
+			const el = h("div", { class: "pgx-phase", "data-k": "start" }, h("div", { class: "pgx-ph-top" }, h("span", { class: "pgx-dot" }), text, clock), bar, note);
+			let eta = null; // { p50Ms, p90Ms, runs, loaded, model }
+			let etaModel = null;
+			const loadEta = (m) => {
+				if (!m || m === etaModel) return;
+				etaModel = m;
+				api.get(`/agents/${encodeURIComponent(spec.name)}/eta?model=${encodeURIComponent(m)}`)
+					.then((r) => { if (etaModel === m) { eta = r; panel.tick(); } }).catch(() => null);
+			};
+			const panel = {
+				el,
+				get text() { return phase.text; },
+				on(e) {
+					const p = phase.on(e);
+					if (e.type === "route" && e.data?.model) loadEta(e.data.model);
+					if (e.type === "model.escalated" && e.data?.to) loadEta(e.data.to);
+					if (e.type === "run.completed" || e.type === "run.failed") { el.remove(); return; }
+					if (!p.text) return;
+					text.textContent = tr(p.text);
+					el.dataset.k = p.key;
+					panel.tick();
+				},
+				tick() {
+					if (!el.isConnected) return;
+					const ms = base === Infinity ? 0 : Date.now() - base;
+					const typical = eta?.runs ? eta.p50Ms : 0;
+					clock.textContent = typical ? tr(`${fmtMs(ms)} of ~${fmtMs(typical)}`) : fmtMs(ms);
+					fill.style.width = (progress(ms, typical) * 100).toFixed(1) + "%";
+					bar.hidden = !typical;
+					const late = typical && ms > Math.max(eta.p90Ms || 0, typical * 1.5);
+					el.classList.toggle("pgx-late", !!late);
+					note.textContent = phase.key === "load" || (eta?.loaded === false && phase.key === "start")
+						? tr("the first call loads the model: it takes longer")
+						: late ? tr("taking longer than usual")
+						: typical ? tr(`usually takes ~${fmtMs(typical)}`) : "";
+					note.title = eta?.runs ? tr(`based on the last ${eta.runs} runs on ${eta.model}`) : "";
+				},
+			};
+			loadEta(model);
+			return panel;
+		}
 
 		return {
 			on,
@@ -344,7 +419,9 @@ export async function playView(kind, name) {
 			/** A run followed again: its clock counts from when it really started, not from now. */
 			since(startedAt) { if (startedAt) base = Math.min(base, startedAt); },
 			/** The run ended without its last event (stopped, or the stream broke). */
+			tick() { wait?.tick(); },
 			fail(message) {
+				wait?.el.remove();
 				if (finished) return;
 				answer.classList.remove("thinking");
 				answer.classList.add("failed");
@@ -365,7 +442,7 @@ export async function playView(kind, name) {
 		running = { controller, runId: null };
 		sendBtn.replaceChildren(icon("stop"));
 		sendBtn.classList.add("hot");
-		const tick = setInterval(() => { liveEl.textContent = tr("● ") + fmtMs(view.now()); }, 200);
+		const tick = setInterval(() => { liveEl.textContent = tr("● ") + fmtMs(view.now()); view.tick(); }, 200);
 		timers.push(tick);
 		track?.clock(view.now);
 		let ended = false; // the run was already over when we asked to follow it
@@ -396,6 +473,23 @@ export async function playView(kind, name) {
 	async function send() {
 		const text = input.value.trim();
 		if (!text || running) return;
+		if (comparing) {
+			input.value = "";
+			input.style.height = "auto";
+			running = { compare: true };
+			sendBtn.replaceChildren(icon("stop"));
+			sendBtn.classList.add("hot");
+			try { await compare.ask(text); }
+			finally {
+				if (!gone) {
+					running = null;
+					sendBtn.replaceChildren(icon("send"));
+					sendBtn.classList.remove("hot");
+					input.focus();
+				}
+			}
+			return;
+		}
 		const sentImages = images;
 		images = [];
 		renderThumbs();
@@ -491,9 +585,9 @@ export async function playView(kind, name) {
 	}
 
 	const el = h("div", { class: "play" }, chat, stage);
-	setTimeout(() => { drawBench(); input.focus(); restore(); }, 0);
+	setTimeout(() => { drawBench(); input.focus(); restore(); if (localStorage.getItem(modeKey)) setComparing(true); }, 0);
 	// leaving only stops watching: the run goes on in the server, and coming back follows it again
-	return { el, cleanup: () => { gone = true; timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
+	return { el, cleanup: () => { gone = true; compare?.leave(); timers.forEach(clearInterval); track?.stop(); running?.controller.abort(); } };
 }
 
 function pretty(args) {
