@@ -138,7 +138,7 @@ function advicePanel(items, reload) {
 		}
 		idle();
 		r.append(h("span", { class: "st-dot " + (it.severity === "info" ? "idle" : it.severity) }),
-			h("div", { class: "adv-text" }, h("b", {}, it.agent), h("span", {}, tr(it.text))), acts);
+			h("div", { class: "adv-text" }, h("b", {}, it.agent), h("span", {}, tr(it.text).startsWith(it.agent + " ") ? tr(it.text).slice(it.agent.length + 1) : tr(it.text))), acts);
 		return r;
 	};
 	return panel(tr(`Needs a look · ${items.length}`), null, h("div", { class: "adv-list" }, items.map(row)));

@@ -1187,6 +1187,8 @@ pre.diff .del { background: color-mix(in srgb, #e03131 22%, transparent); text-d
 	.rp-pick, .rp-cols { grid-template-columns: minmax(0, 1fr); }
 	.rp-steps { max-height: 40dvh; }
 	.rp-form { position: static; }
+}
+
 /* --- suggestions from real conversations (Crivo) --- */
 .sg-box { padding: 4px 0 8px; margin-bottom: 16px; border-color: var(--straw-line); }
 .sg-box > header { display: flex; align-items: center; gap: 8px; padding: 12px 16px 8px; }
@@ -1264,6 +1266,8 @@ pre.diff .del { background: color-mix(in srgb, #e03131 22%, transparent); text-d
 @media (max-width: 760px) {
 	.ob-steps { grid-template-columns: 1fr; }
 	.ob-bar { width: 70px; }
+}
+
 /* ---------- users and audit (us-) ---------- */
 .side { overflow-y: auto; }
 .side > .nav, .side > .foot, .side > .us-me, .side > .find, .side > .brand { flex-shrink: 0; }
