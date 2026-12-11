@@ -21,14 +21,21 @@ import dev.forja.config.ForjaDatabase;
 import dev.forja.crivo.CaseSuggestions;
 import dev.forja.crivo.Crivo;
 import dev.forja.crivo.CrivoSpec;
+import dev.forja.model.OllamaModels;
+import dev.forja.run.Advice;
+import dev.forja.run.AgentRunner;
 import dev.forja.run.ForjaEvent;
+import dev.forja.run.Health;
 import dev.forja.run.RunStore;
 import dev.forja.spec.AgentSpec;
 import dev.forja.spec.AgentSpecStore;
+import dev.forja.spec.AgentVersions;
+import dev.forja.spec.Languages;
+import dev.forja.trigger.Triggers;
 
 /**
  * What the workbench needs to be useful on its own: real conversations that went wrong offered as
- * Crivo cases.
+ * Crivo cases, and what needs a look with the fix one click away (and the calls those fixes make).
  */
 @RestController
 public class BenchApi {
@@ -49,11 +56,231 @@ public class BenchApi {
 	/** Suggestions per agent, read again when its runs, its cases or what was dismissed change. */
 	private final Map<String, Cached> suggestions = new ConcurrentHashMap<>();
 
-	public BenchApi(AgentSpecStore agents, RunStore runs, Crivo crivo, ForjaDatabase db) {
+	private final OllamaModels models;
+
+	private final AgentVersions versions;
+
+	private final Triggers triggers;
+
+	private final AgentRunner runner;
+
+	/** Models being downloaded by a "Download" fix. */
+	private final Set<String> pulling = ConcurrentHashMap.newKeySet();
+
+	private volatile List<Advice.Item> advice;
+
+	private volatile Map<String, Object> count;
+
+	private volatile long countAt;
+
+	private volatile long adviceAt;
+
+	public BenchApi(AgentSpecStore agents, RunStore runs, Crivo crivo, ForjaDatabase db, OllamaModels models,
+			AgentVersions versions, Triggers triggers, AgentRunner runner) {
 		this.agents = agents;
 		this.runs = runs;
 		this.crivo = crivo;
 		this.jdbc = db.jdbc();
+		this.models = models;
+		this.versions = versions;
+		this.triggers = triggers;
+		this.runner = runner;
+	}
+
+	// ---- what needs a look, with its fix ----
+
+	/** The workbench reads it every few seconds: the list is made again at most every 10 s, or after a fix. */
+	@GetMapping("/forja/api/advice")
+	public List<Advice.Item> advice() {
+		List<Advice.Item> cached = this.advice;
+		if (cached != null && System.currentTimeMillis() - this.adviceAt < 10_000) {
+			return cached;
+		}
+		List<Advice.Item> fresh = Advice.of(facts());
+		this.advice = fresh;
+		this.adviceAt = System.currentTimeMillis();
+		return fresh;
+	}
+
+	Advice.Facts facts() {
+		boolean up = this.models.reachable();
+		Map<String, Set<String>> installed = new LinkedHashMap<>();
+		this.models.list().forEach(m -> installed.put(m.name(), m.capabilities() == null ? Set.of() : m.capabilities()));
+		long since = System.currentTimeMillis() - java.time.Duration.ofDays(7).toMillis();
+		List<RunStore.RunRecord> week = this.runs.since(since);
+		Map<String, Double> spend = this.runs.spendByAgent(this.runner.monthStart());
+		Map<String, Health.AgentHealth> health = new LinkedHashMap<>();
+		Health.of(week, spend).forEach(x -> health.put(x.agent(), x));
+		List<Advice.AgentFacts> agentFacts = new ArrayList<>();
+		for (AgentSpec spec : this.agents.list()) {
+			String name = spec.name();
+			String lastFailed = null;
+			for (int i = week.size() - 1; i >= 0; i--) {
+				RunStore.RunRecord r = week.get(i);
+				if (name.equals(r.agent()) && "failed".equals(r.status()) && !"crivo".equals(r.source())) {
+					lastFailed = r.id();
+					break;
+				}
+			}
+			int cases;
+			try {
+				cases = this.crivo.spec(name).cases().size();
+			}
+			catch (RuntimeException ex) {
+				cases = 0;
+			}
+			var reco = this.crivo.recommend(name).orElse(null);
+			Integer passRate = null;
+			String chat = spec.models() == null ? null : spec.models().chat();
+			for (Map<String, Object> row : this.crivo.leaderboard(name)) {
+				int n = ((Number) row.get("cases")).intValue();
+				if (n > 0 && String.valueOf(row.get("model")).equals(chat)) {
+					passRate = (int) Math.round(((Number) row.get("passed")).doubleValue() * 100 / n);
+				}
+			}
+			int completed = (int) this.runs.list(name, null, 200)
+				.stream()
+				.filter(r -> "completed".equals(r.status()) && !"crivo".equals(r.source()))
+				.count();
+			agentFacts.add(new Advice.AgentFacts(spec, health.get(name), lastFailed, cases, suggestionsOf(spec).size(),
+					reco == null ? null : String.valueOf(reco.get("model")),
+					reco == null ? null : ((Number) reco.get("passRate")).intValue(),
+					this.versions.published(name).map(AgentVersions.Version::version).orElse(null), passRate,
+					spend.getOrDefault(name, 0.0), completed));
+		}
+		List<Advice.TriggerFacts> triggerFacts = new ArrayList<>();
+		for (Triggers.Trigger t : this.triggers.list()) {
+			List<RunStore.RunRecord> fired = this.runs.list(null, "trigger:" + t.name(), 10);
+			int inARow = 0;
+			while (inARow < fired.size() && !"completed".equals(fired.get(inARow).status())) {
+				inARow++;
+			}
+			triggerFacts.add(new Advice.TriggerFacts(t.name(), t.flow() != null && !t.flow().isBlank() ? t.flow() : t.agent(),
+					t.enabled(), inARow, fired.isEmpty() ? null : fired.get(0).error(), fired.isEmpty() ? null : fired.get(0).id()));
+		}
+		return new Advice.Facts(up, installed, Set.copyOf(this.pulling), agentFacts, triggerFacts);
+	}
+
+	/** Puts another model in the agent's brain (a new version of the agent, as any save). Body: {@code model}. */
+	@PostMapping("/forja/api/agents/{name}/model")
+	public Map<String, Object> switchModel(@PathVariable String name, @RequestBody Map<String, Object> body) {
+		String model = body == null || body.get("model") == null ? "" : String.valueOf(body.get("model")).strip();
+		if (model.isEmpty()) {
+			throw new IllegalArgumentException("Which model?");
+		}
+		if (this.models.reachable() && this.models.list().stream().noneMatch(m -> m.name().equals(model))) {
+			throw new IllegalArgumentException(model + " is not installed");
+		}
+		AgentSpec s = this.agents.get(name);
+		AgentSpec.Models m = s.models();
+		AgentSpec.Models next = new AgentSpec.Models(model, m == null ? null : m.router(), m == null ? null : m.reasoning(),
+				m == null ? null : m.vision(), m == null ? null : m.embedding(),
+				m == null ? List.of() : m.fallback().stream().filter(f -> !f.equals(model)).toList());
+		this.agents.save(new AgentSpec(s.name(), s.description(), next, s.instructions(), s.language(), s.tools(), s.confirm(),
+				s.memory(), s.mcp(), s.knowledge(), s.team(), s.options()));
+		this.advice = null;
+		return Map.of("agent", name, "model", model);
+	}
+
+	/** Changes the agent's monthly limit on paid models. Body: {@code monthlyBudgetUsd} (null: no limit). */
+	@PostMapping("/forja/api/agents/{name}/budget")
+	public Map<String, Object> budget(@PathVariable String name, @RequestBody Map<String, Object> body) {
+		Object value = body == null ? null : body.get("monthlyBudgetUsd");
+		Double budget = value == null ? null : ((Number) value).doubleValue();
+		AgentSpec s = this.agents.get(name);
+		AgentSpec.Options o = s.options();
+		this.agents.save(new AgentSpec(s.name(), s.description(), s.models(), s.instructions(), s.language(), s.tools(),
+				s.confirm(), s.memory(), s.mcp(), s.knowledge(), s.team(), new AgentSpec.Options(o.temperature(),
+						o.contextWindow(), o.maxSteps(), o.mustUse(), o.answer(), o.timeoutSeconds(), budget, o.output())));
+		this.advice = null;
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("agent", name);
+		out.put("monthlyBudgetUsd", budget);
+		return out;
+	}
+
+	/** Turns a trigger off (or on again). Body: {@code enabled}. */
+	@PostMapping("/forja/api/triggers/{name}/enabled")
+	public Map<String, Object> enableTrigger(@PathVariable String name, @RequestBody Map<String, Object> body) {
+		boolean enabled = body != null && Boolean.TRUE.equals(body.get("enabled"));
+		Triggers.Trigger t = this.triggers.find(name).orElseThrow(() -> new IllegalArgumentException("No trigger " + name));
+		this.triggers.save(new Triggers.Trigger(t.name(), t.description(), t.agent(), t.flow(), t.schedule(), t.text(), enabled,
+				t.token()));
+		this.advice = null;
+		return Map.of("trigger", name, "enabled", enabled);
+	}
+
+	/** Asks Ollama to download a model; answers at once, the download goes on in the background. Body: {@code model}. */
+	@PostMapping("/forja/api/models/pull")
+	public ResponseEntity<Map<String, Object>> pull(@RequestBody Map<String, Object> body) {
+		String model = body == null || body.get("model") == null ? "" : String.valueOf(body.get("model")).strip();
+		if (!model.matches("[A-Za-z0-9._:/-]{1,120}")) {
+			throw new IllegalArgumentException("Not a model name: " + model);
+		}
+		if (this.models.isRemote(model)) {
+			throw new IllegalArgumentException(model + " is a paid model: there is nothing to download");
+		}
+		if (this.pulling.add(model)) {
+			Thread.ofVirtual().name("forja-pull-" + model).start(() -> {
+				try {
+					java.net.http.HttpClient.newHttpClient()
+						.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(this.models.baseUrl() + "/api/pull"))
+							.timeout(java.time.Duration.ofHours(3))
+							.header("Content-Type", "application/json")
+							.POST(java.net.http.HttpRequest.BodyPublishers.ofString(
+									"{\"model\":\"" + model + "\",\"stream\":false}"))
+							.build(), java.net.http.HttpResponse.BodyHandlers.discarding());
+				}
+				catch (java.io.IOException ex) {
+					// Ollama went away: the warning stays and offers the download again
+				}
+				catch (InterruptedException ex) {
+					Thread.currentThread().interrupt();
+				}
+				finally {
+					this.pulling.remove(model);
+					this.advice = null;
+				}
+			});
+		}
+		this.advice = null;
+		return ResponseEntity.accepted().body(Map.of("model", model, "pulling", true));
+	}
+
+	/**
+	 * Turns the agent's last finished conversations into cases, as "Make it a test" does in the
+	 * Playground: the tools that worked, its language. Body: optional {@code limit} (default 3).
+	 */
+	@PostMapping("/forja/api/crivo/{agent}/cases/from-runs")
+	public Map<String, Object> casesFromRuns(@PathVariable String agent, @RequestBody(required = false) Map<String, Object> body) {
+		int limit = body == null || !(body.get("limit") instanceof Number n) ? 3 : Math.max(1, Math.min(n.intValue(), 10));
+		AgentSpec spec = this.agents.get(agent);
+		Set<String> known = new HashSet<>();
+		try {
+			this.crivo.spec(agent).cases().forEach(c -> known.add(CaseSuggestions.id(c.input())));
+		}
+		catch (RuntimeException ex) {
+			// a file that does not parse: addCase will say so
+		}
+		List<String> ids = new ArrayList<>();
+		for (RunStore.RunWithTrace rt : this.runs.recentWithTraces(agent, 100)) {
+			RunStore.RunRecord r = rt.run();
+			if (ids.size() >= limit) {
+				break;
+			}
+			if (!"completed".equals(r.status()) || "crivo".equals(r.source()) || r.input() == null || r.input().isBlank()
+					|| !known.add(CaseSuggestions.id(r.input()))) {
+				continue;
+			}
+			ids.add(this.crivo.addCase(agent, r.input(), toolsThatWorked(rt.trace()), !spec.options().mustUse().isEmpty(),
+					Languages.detect(r.input())));
+		}
+		if (ids.isEmpty()) {
+			throw new IllegalArgumentException(agent + " has no finished conversation that is not a case yet");
+		}
+		this.advice = null;
+		this.count = null;
+		return Map.of("ids", ids);
 	}
 
 	// ---- suggestions: real runs that went wrong become Crivo cases ----
@@ -69,6 +296,10 @@ public class BenchApi {
 	/** How many suggestions each agent has, for the workbench. */
 	@GetMapping("/forja/api/crivo-suggestions")
 	public Map<String, Object> suggestionCount() {
+		Map<String, Object> cached = this.count;
+		if (cached != null && System.currentTimeMillis() - this.countAt < 10_000) {
+			return cached;
+		}
 		Map<String, Integer> byAgent = new LinkedHashMap<>();
 		int total = 0;
 		for (AgentSpec a : this.agents.list()) {
@@ -81,6 +312,8 @@ public class BenchApi {
 		Map<String, Object> out = new LinkedHashMap<>();
 		out.put("total", total);
 		out.put("agents", byAgent);
+		this.count = out;
+		this.countAt = System.currentTimeMillis();
 		return out;
 	}
 
@@ -161,6 +394,8 @@ public class BenchApi {
 			.params(DISMISSED, agent + "/" + id, System.currentTimeMillis())
 			.update();
 		this.suggestions.remove(agent);
+		this.advice = null;
+		this.count = null;
 	}
 
 	/** The tools whose last call worked in a run: what a case made from it expects. */

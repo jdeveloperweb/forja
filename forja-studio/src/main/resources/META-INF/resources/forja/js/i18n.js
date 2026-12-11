@@ -837,6 +837,9 @@ const PT = {
 	"The answer must match (regex, | between them)": "A resposta tem que casar com (regex, | entre elas)", "Judge": "Juiz",
 	"Save case": "Salvar caso", "What a good answer does, in plain words": "O que uma boa resposta faz, em palavras simples",
 	"test suggestions": "sugestões de teste",
+	"See the error": "Ver o erro", "Pause": "Pausar", "See the models": "Ver os modelos", "See the last error": "Ver o último erro",
+	"Turn them into tests": "Virar testes", "Compare models": "Comparar modelos", "Adjust the limit": "Ajustar o limite",
+	"Create cases from the last conversations": "Criar casos das últimas conversas", "Confirm": "Confirmar",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -995,6 +998,24 @@ const PT_PATTERNS = [
 	[/^Removed (\d+) rows\.$/, "$1 linhas removidas."], [/^Removed (\d+)$/, "$1 removidos"],
 	// --- primeiro sucesso, avisos, casos do Crivo ---
 	[/^(\d+) test suggestions$/, "$1 sugestões de teste"],
+	[/^Needs a look · (\d+)$/, "Precisa de atenção · $1"], [/^Download (\S+)$/, "Baixar $1"], [/^Switch to (\S+)$/, "Trocar para $1"],
+	[/^Review (\d+) suggestions$/, "Revisar $1 sugestões"], [/^Raise to US\$ (.+)$/, "Subir para US$ $1"],
+	[/^The trigger (.+) failed (\d+) times in a row$/, "O gatilho $1 falhou $2 vezes seguidas"],
+	[/^(\S+) is downloading$/, "$1 está baixando"],
+	[/^(\S+) is not installed: (.+) cannot answer$/, "$1 não está instalado: $2 não consegue responder"],
+	[/^(\S+) does not call tools: the tools of (.+) are never used$/, "$1 não chama ferramentas: as ferramentas de $2 nunca são usadas"],
+	[/^The Crivo passes (.+) on (\S+) \((\d+)% of the cases\)$/, "O Crivo aprova $1 com $2 ($3% dos casos)"],
+	[/^(.+) failed (\d+) of (\d+) runs in 7 days$/, "$1 falhou $2 de $3 execuções em 7 dias"],
+	[/^Forja steps in on most runs of (.+)$/, "A Forja intervém na maioria das execuções de $1"],
+	[/^(.+) has no Crivo cases: a change can break it unnoticed$/, "$1 não tem casos no Crivo: uma mudança pode quebrá-lo sem ninguém ver"],
+	[/^(.+) spent US\$ (.+) of its US\$ (.+) monthly limit$/, "$1 gastou US$ $2 do limite mensal de US$ $3"],
+	[/^v(\d+) of (.+) is live and never went through the Crivo$/, "A v$1 de $2 está no ar e nunca passou pelo Crivo"],
+	[/^v(\d+) of (.+) is live and passes (\d+)% of the Crivo$/, "A v$1 de $2 está no ar e passa em $3% do Crivo"],
+	[/^Pause the trigger (.+)\?$/, "Pausar o gatilho $1?"],
+	[/^Download (\S+)\? It can take a few minutes\.$/, "Baixar $1? Pode levar alguns minutos."],
+	[/^Switch (.+) from (\S+) to (\S+)\?$/, "Trocar $1 de $2 para $3?"],
+	[/^Create up to (\d+) cases from the last conversations of (.+)\?$/, "Criar até $1 casos das últimas conversas de $2?"],
+	[/^Raise the monthly limit of (.+) to US\$ (.+)\?$/, "Subir o limite mensal de $1 para US$ $2?"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */

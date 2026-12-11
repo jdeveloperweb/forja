@@ -109,6 +109,40 @@ function status(hl) {
 	return h("span", { class: "st-dot " + cls, title: [tr(v), ...(hl.topErrors || []).map((e) => `${e.count}× ${e.error}`)].join("\n") }, word);
 }
 
+/**
+ * What needs a look, each with its fix: a call made right here (asked first, in the row itself),
+ * a page opened already in the right place, or the run that shows the error.
+ */
+function advicePanel(items, reload) {
+	if (!items.length) return null;
+	const row = (it) => {
+		const r = h("div", { class: "adv-row " + it.severity });
+		const acts = h("div", { class: "adv-act" });
+		const idle = () => acts.replaceChildren(...(it.actions || []).map((a, i) => h("button", {
+			class: "btn sm" + (i === 0 ? " primary" : " ghost"),
+			onclick: (e) => { e.stopPropagation(); act(a); },
+		}, tr(a.label))));
+		async function act(a) {
+			if (a.href) { location.hash = a.href; return; }
+			if (a.run) { showRun(a.run); return; }
+			const doIt = async () => {
+				acts.querySelectorAll("button").forEach((b) => (b.disabled = true));
+				try { await api.post(a.url.replace(/^\/forja\/api/, ""), a.body || {}); toast(tr("Done: ") + tr(a.label)); reload(); }
+				catch (err) { toast(err.message, true); idle(); }
+			};
+			if (!a.confirm) { doIt(); return; }
+			acts.replaceChildren(h("span", { class: "adv-ask" }, tr(a.confirm)),
+				h("button", { class: "btn sm primary", onclick: doIt }, "Confirm"),
+				h("button", { class: "btn sm ghost", onclick: idle }, "Cancel"));
+		}
+		idle();
+		r.append(h("span", { class: "st-dot " + (it.severity === "info" ? "idle" : it.severity) }),
+			h("div", { class: "adv-text" }, h("b", {}, it.agent), h("span", {}, tr(it.text))), acts);
+		return r;
+	};
+	return panel(tr(`Needs a look · ${items.length}`), null, h("div", { class: "adv-list" }, items.map(row)));
+}
+
 function panel(title, link, ...body) {
 	return h("section", { class: "card dpanel" },
 		h("header", {}, h("h2", {}, title), link ? h("a", { href: link[0] }, link[1], icon("arrow")) : null),
@@ -135,7 +169,7 @@ export async function homeView() {
 	el.append(body, learn);
 
 	async function load() {
-		const [stats, live, runs, health, triggers, confirms, reco, pub, tools, sugg] = await Promise.all([
+		const [stats, live, runs, health, triggers, confirms, reco, pub, tools, sugg, advice] = await Promise.all([
 			api.get("/metrics?hours=24").catch(() => []),
 			api.get("/runs/live").catch(() => []),
 			api.get("/runs?limit=12").catch(() => []),
@@ -146,6 +180,7 @@ export async function homeView() {
 			api.get("/agents-published").catch(() => ({})),
 			api.get("/tools").catch(() => []),
 			api.get("/crivo-suggestions").catch(() => ({ total: 0, agents: {} })),
+			api.get("/advice").catch(() => []),
 		]);
 		const byAgent = Object.fromEntries((health.agents || []).map((a) => [a.agent, a]));
 		const model = stats.filter((s) => s.model !== "flow");
@@ -258,7 +293,7 @@ export async function homeView() {
 		body.replaceChildren(top,
 			!o.ollama.reachable ? h("p", { class: "lesson" }, tr(`Ollama is not answering at ${o.ollama.url}. Start it, or set forja.ollama-url.`)) : "",
 			h("div", { class: "dash-grid" },
-				h("div", { class: "dash-main" }, agentsPanel, runsPanel, flowsPanel || ""),
+				h("div", { class: "dash-main" }, advicePanel(advice, load) || "", agentsPanel, runsPanel, flowsPanel || ""),
 				h("div", { class: "dash-side" }, confirmPanel || "", livePanel, trigPanel, stockPanel)));
 	}
 
@@ -266,7 +301,7 @@ export async function homeView() {
 	// A panel stays current: it reads again every few seconds while it is on screen.
 	const timer = setInterval(() => {
 		if (!el.isConnected) { clearInterval(timer); return; }
-		if (document.hidden || el.querySelector("button:disabled")) return;
+		if (document.hidden || el.querySelector("button:disabled, .adv-ask")) return;
 		load().catch(() => {});
 	}, 8000);
 	return { el };

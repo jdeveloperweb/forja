@@ -1056,3 +1056,20 @@ pre.diff .del { background: color-mix(in srgb, #e03131 22%, transparent); text-d
 .sg-pip { position: absolute; top: -6px; right: -7px; font: 600 10px/1 var(--mono); padding: 2px 5px; border-radius: 8px; background: var(--straw-soft); color: var(--straw); }
 @media (max-width: 1100px) { .dash-kpis.sg-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .dash-kpis.sg-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* --- what needs a look, with its fix (workbench) --- */
+.adv-list { display: grid; gap: 2px; padding: 0 8px 8px; }
+.adv-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; }
+.adv-row:hover { background: var(--hover); }
+.adv-row.bad { background: var(--bad-wash); }
+.adv-row > .st-dot { flex: none; }
+.adv-text { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+.adv-text b { flex: none; }
+.adv-text span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.adv-act { display: flex; align-items: center; gap: 4px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+.adv-ask { font-size: 12.5px; font-weight: 600; margin-right: 4px; }
+@media (max-width: 760px) {
+	.adv-row { flex-wrap: wrap; }
+	.adv-text { flex-basis: calc(100% - 30px); flex-wrap: wrap; }
+	.adv-act { width: 100%; }
+}
