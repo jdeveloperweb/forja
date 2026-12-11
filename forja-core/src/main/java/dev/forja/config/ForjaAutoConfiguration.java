@@ -191,6 +191,13 @@ public class ForjaAutoConfiguration {
 		return runner;
 	}
 
+	/** Inject it to call an agent from your own code: {@code agents.ask("helper", text)}. */
+	@Bean
+	@ConditionalOnMissingBean
+	dev.forja.Agents forjaAgents(AgentRunner runner) {
+		return new dev.forja.Agents(runner);
+	}
+
 	@Bean
 	Crivo crivo(ForjaProperties props, AgentRunner runner, OllamaModels models, ForjaDatabase db) {
 		return new Crivo(Path.of(props.crivoDir()), runner, models, db.jdbc());

@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: forja-minimal
+  threads:
+    virtual:
+      enabled: true
+
+forja:
+  ollama-url: ${OLLAMA_URL:http://localhost:11434}
+  # agents/, data/ (SQLite) and the rest are folders next to where the app runs
