@@ -1,0 +1,17 @@
+# Adds Jaeger to the Forja stack and points Forja's traces at it, without touching docker-compose.yml:
+#   docker compose -f docker-compose.yml -f deploy/otel/with-forja.yml up -d
+# Jaeger's UI: http://localhost:16686
+services:
+  jaeger:
+    image: jaegertracing/jaeger:${JAEGER_VERSION:-2.5.0}
+    restart: unless-stopped
+    ports: ["127.0.0.1:16686:16686"]
+
+  forja:
+    depends_on:
+      jaeger: { condition: service_started }
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-forja}
+      # true sends the text of messages, tool arguments and results too
+      FORJA_TELEMETRY_CAPTURECONTENT: ${FORJA_TELEMETRY_CAPTURECONTENT:-false}

@@ -109,6 +109,7 @@ ApplicationRunner forjaProviders(Providers providers) {   // dev.forja.model.Pro
 | `forja.data-dir` | `data` | banco SQLite (histórico, memória, chaves). Se o app já tem um `DataSource`, a Forja usa o SQLite só para si |
 | `forja.ollama-url` | `http://localhost:11434` | onde está o Ollama |
 | `forja.embedding-model` | – | modelo de embedding para memória e conhecimento |
+| `forja.telemetry.otlp-endpoint` | – | traces OpenTelemetry (veja [telemetria.md](telemetria.md)) |
 | `forja.studio.enabled` | `true` | (starter do Studio) liga a interface |
 | `forja.password` / `forja.api-key` | – | (starter do Studio) senha do Studio e chave das APIs |
 

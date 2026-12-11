@@ -827,6 +827,11 @@ const PT = {
 	"failing": "falhando", "struggling": "com dificuldade", "unstable": "instável", "ok": "ok",
 	"agents with problems": "agentes com problema", "spent this month": "gasto no mês", "just now": "agora",
 	"Approved": "Aprovado", "Declined": "Recusado", "trigger": "gatilho", "API": "API",
+	// --- telegram e telemetria ---
+	"Telemetry: ": "Telemetria: ", "the app's OpenTelemetry": "o OpenTelemetry do app",
+	" (with the text of messages)": " (com o texto das mensagens)", " (without the text of messages)": " (sem o texto das mensagens)",
+	"set forja.telemetry.otlp-endpoint (or OTEL_EXPORTER_OTLP_ENDPOINT) to send each run, model call and tool call to Jaeger, Grafana Tempo or Langfuse.":
+		"defina forja.telemetry.otlp-endpoint (ou OTEL_EXPORTER_OTLP_ENDPOINT) para mandar cada execução, chamada de modelo e de ferramenta ao Jaeger, Grafana Tempo ou Langfuse.",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -983,6 +988,7 @@ const PT_PATTERNS = [
 	[/^(.+) pts · (.+)$/, "$1 pts · $2"],
 	[/^for (.+)$/, "de $1"], [/^Delete (.+) (todas as bases de conhecimento|de .+)\? This cannot be undone\.$/, (m, w, s) => `Apagar ${t(w.charAt(0).toUpperCase() + w.slice(1)).toLowerCase()} ${s}? Não dá para desfazer.`],
 	[/^Removed (\d+) rows\.$/, "$1 linhas removidas."], [/^Removed (\d+)$/, "$1 removidos"],
+	// --- telegram e telemetria ---
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */

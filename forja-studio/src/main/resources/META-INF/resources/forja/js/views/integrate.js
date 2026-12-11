@@ -13,6 +13,7 @@ const copy = async (text, what) => {
 
 export async function integrateView() {
 	await refresh();
+	const telemetry = await api.get("/telemetry").catch(() => null);
 	const o = store.overview;
 	const access = o.access || {};
 	const origin = (access.publicUrl || location.origin).replace(/\/+$/, "");
@@ -199,6 +200,11 @@ export async function integrateView() {
 				check(null, "The keys of paid models and services are set on the server", "Models & keys: keys do not travel in the export"),
 				check(null, "The agent passes its tests on the server's model", "./forja.sh crivo <agent>"),
 				check(null, "Your system keeps the key on its server and sends a session per person", "")),
+			telemetry ? h("p", { class: "small otel-line" }, h("b", {}, "Telemetry: "),
+				telemetry.enabled
+					? h("span", {}, tr("on"), " → ", h("code", {}, telemetry.endpoint || tr("the app's OpenTelemetry")),
+						telemetry.captureContent ? tr(" (with the text of messages)") : tr(" (without the text of messages)"))
+					: h("span", { class: "muted" }, tr("off"), " — ", tr("set forja.telemetry.otlp-endpoint (or OTEL_EXPORTER_OTLP_ENDPOINT) to send each run, model call and tool call to Jaeger, Grafana Tempo or Langfuse."))) : null,
 			h("div", { class: "row", style: { marginTop: "6px" } },
 				h("a", { class: "btn", href: "#/data" }, icon("data"), "Export / import"),
 				h("a", { class: "btn", href: "#/crivo" }, icon("crivo"), "Crivo"),

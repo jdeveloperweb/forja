@@ -198,6 +198,25 @@ public class AgentRunner {
 	/** Runs still going, with every event so far, so a viewer that left can come back. */
 	private final Map<String, Live> live = new ConcurrentHashMap<>();
 
+	/** Who else sees every event of every run (telemetry): never slows or breaks a run. */
+	private final List<RunListener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+	/** Every event of every run, as it happens. A listener that throws is ignored. */
+	public void addListener(RunListener listener) {
+		this.listeners.add(listener);
+	}
+
+	/** Sees the events of all runs. */
+	@FunctionalInterface
+	public interface RunListener {
+
+		/**
+		 * @param startedAt when the run started (epoch ms): the event happened at {@code startedAt + event.t()}
+		 */
+		void onEvent(String runId, long startedAt, Request request, ForjaEvent event);
+
+	}
+
 	public AgentRunner(AgentSpecStore specs, FlowStore flows, OllamaModels models, ToolCatalog catalog,
 			McpConnections mcp, MemoryStore memory, KnowledgeStore knowledge, RunStore runs,
 			Confirmations confirmations, Approvals approvals, SessionService sessions, ZoneId zone) {
@@ -1336,6 +1355,14 @@ public class AgentRunner {
 			withAgent.put("path", path);
 			ForjaEvent event = new ForjaEvent(type, System.currentTimeMillis() - this.t0, withAgent);
 			this.trace.add(event);
+			for (RunListener listener : AgentRunner.this.listeners) {
+				try {
+					listener.onEvent(this.runId, this.t0, this.request, event);
+				}
+				catch (RuntimeException ex) {
+					// telemetry is never worth a failed run
+				}
+			}
 			this.live.publish(event, type.equals("run.completed") || type.equals("run.failed"));
 		}
 

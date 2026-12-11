@@ -1,1 +1,2 @@
 dev.forja.config.ForjaAutoConfiguration
+dev.forja.telemetry.ForjaTelemetryAutoConfiguration
