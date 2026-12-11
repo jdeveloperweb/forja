@@ -120,6 +120,42 @@ public class RunStore {
 		return out;
 	}
 
+	/** Links a run to the one it did again from a step (see {@link Replay}). */
+	public void saveReplay(String runId, String replayOf, int step, Map<String, Object> changes) {
+		this.jdbc.sql("INSERT OR REPLACE INTO forja_replays(run_id, replay_of, step, changes, created_at) VALUES (?, ?, ?, ?, ?)")
+			.params(runId, replayOf, step, JSON.writeValueAsString(changes == null ? Map.of() : changes),
+					System.currentTimeMillis())
+			.update();
+	}
+
+	/** The run this one did again, when it is a replay. */
+	public java.util.Optional<ReplayLink> replayOf(String runId) {
+		return this.jdbc.sql("SELECT run_id, replay_of, step, changes, created_at FROM forja_replays WHERE run_id = ?")
+			.param(runId)
+			.query(RunStore::link)
+			.optional();
+	}
+
+	/** The replays made of a run, oldest first. */
+	public List<ReplayLink> replaysOf(String runId) {
+		return this.jdbc
+			.sql("SELECT run_id, replay_of, step, changes, created_at FROM forja_replays WHERE replay_of = ? ORDER BY created_at")
+			.param(runId)
+			.query(RunStore::link)
+			.list();
+	}
+
+	private static ReplayLink link(java.sql.ResultSet rs, int i) throws java.sql.SQLException {
+		String changes = rs.getString("changes");
+		return new ReplayLink(rs.getString("run_id"), rs.getString("replay_of"), rs.getInt("step"),
+				changes == null ? Map.of() : JSON.readValue(changes, new TypeReference<Map<String, Object>>() {
+				}), rs.getLong("created_at"));
+	}
+
+	/** A replay: {@code runId} did {@code replayOf} again from its step {@code step}. */
+	public record ReplayLink(String runId, String replayOf, int step, Map<String, Object> changes, long createdAt) {
+	}
+
 	public int clear(String agent) {
 		return agent == null ? this.jdbc.sql("DELETE FROM forja_runs").update()
 				: this.jdbc.sql("DELETE FROM forja_runs WHERE agent = ?").param(agent).update();
