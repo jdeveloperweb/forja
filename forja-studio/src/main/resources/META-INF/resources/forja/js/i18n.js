@@ -827,6 +827,13 @@ const PT = {
 	"failing": "falhando", "struggling": "com dificuldade", "unstable": "instável", "ok": "ok",
 	"agents with problems": "agentes com problema", "spent this month": "gasto no mês", "just now": "agora",
 	"Approved": "Aprovado", "Declined": "Recusado", "trigger": "gatilho", "API": "API",
+	// --- playground: fases e comparar ---
+	"getting ready": "preparando", "picking the model": "escolhendo o modelo", "remembering": "lembrando",
+	"loading the model into memory": "carregando o modelo na memória", "thinking": "pensando",
+	"writing the answer": "escrevendo a resposta", "running the code it wrote": "rodando o código que escreveu",
+	"fixing a tool call": "consertando uma chamada de ferramenta", "waiting for your approval": "esperando sua aprovação",
+	"the first call loads the model: it takes longer": "a 1ª chamada carrega o modelo: demora mais",
+	"taking longer than usual": "demorando mais que o normal",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -983,6 +990,11 @@ const PT_PATTERNS = [
 	[/^(.+) pts · (.+)$/, "$1 pts · $2"],
 	[/^for (.+)$/, "de $1"], [/^Delete (.+) (todas as bases de conhecimento|de .+)\? This cannot be undone\.$/, (m, w, s) => `Apagar ${t(w.charAt(0).toUpperCase() + w.slice(1)).toLowerCase()} ${s}? Não dá para desfazer.`],
 	[/^Removed (\d+) rows\.$/, "$1 linhas removidas."], [/^Removed (\d+)$/, "$1 removidos"],
+	// --- playground: fases e comparar ---
+	[/^fixing \(try (\d+)\)$/, "consertando ($1ª tentativa)"], [/^calling (.+)$/, "chamando $1"], [/^asking (.+)$/, "perguntando a $1"],
+	[/^(.+) is on it$/, "$1 está trabalhando"], [/^moving up to (.+)$/, "subindo para $1"],
+	[/^usually takes ~(.+)$/, "costuma levar ~$1"], [/^(.+) of ~(.+)$/, "$1 de ~$2"],
+	[/^based on the last (\d+) runs on (.+)$/, "com base nas últimas $1 execuções com $2"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */

@@ -69,6 +69,16 @@ public class RunStore {
 			.orElseThrow(() -> new IllegalArgumentException("No run " + id));
 	}
 
+	/** The latest runs of an agent (or flow) on one model that ended well, newest first (no traces). */
+	public List<RunRecord> recentCompleted(String agent, String model, int limit) {
+		return this.jdbc
+			.sql("SELECT " + COLUMNS + " FROM forja_runs WHERE agent = ? AND model = ? AND status = 'completed'"
+					+ " ORDER BY started_at DESC LIMIT ?")
+			.params(agent, model, limit)
+			.query(RunStore::map)
+			.list();
+	}
+
 	/** Every run started after {@code since}, oldest first (no traces). */
 	public List<RunRecord> since(long since) {
 		return this.jdbc.sql("SELECT " + COLUMNS + " FROM forja_runs WHERE started_at >= ? ORDER BY started_at")
