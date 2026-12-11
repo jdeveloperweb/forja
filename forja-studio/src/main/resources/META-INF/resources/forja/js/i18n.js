@@ -832,6 +832,22 @@ const PT = {
 	" (with the text of messages)": " (com o texto das mensagens)", " (without the text of messages)": " (sem o texto das mensagens)",
 	"set forja.telemetry.otlp-endpoint (or OTEL_EXPORTER_OTLP_ENDPOINT) to send each run, model call and tool call to Jaeger, Grafana Tempo or Langfuse.":
 		"defina forja.telemetry.otlp-endpoint (ou OTEL_EXPORTER_OTLP_ENDPOINT) para mandar cada execução, chamada de modelo e de ferramenta ao Jaeger, Grafana Tempo ou Langfuse.",
+	"Telegram bot": "Bot do Telegram", "Bot token": "Token do bot", "Check": "Conferir", "Asking Telegram…": "Perguntando ao Telegram…",
+	"kept in the secrets: paste a new one to replace it": "guardado nas chaves: cole outro para trocar",
+	"On Telegram, talk to @BotFather, send /newbot and paste the token here. It goes to the secrets (Models & keys), never to the trigger's file.":
+		"No Telegram, fale com o @BotFather, mande /newbot e cole o token aqui. Ele vai para as chaves (Modelos e chaves), nunca para o arquivo do gatilho.",
+	"Who may talk to it": "Quem pode falar com ele",
+	"Chat or user ids and @usernames, separated by commas; * lets anyone in. Whoever is not on the list gets a short reply with their id, to add here.":
+		"Ids de chat ou de usuário e @usuários, separados por vírgula; * libera para qualquer um. Quem não está na lista recebe uma resposta curta com o próprio id, para você incluir aqui.",
+	"Receive by webhook (needs forja.public-url with HTTPS). Off: the bot asks Telegram for messages, works on any machine.":
+		"Receber por webhook (precisa de forja.public-url com HTTPS). Desligado: o bot busca as mensagens no Telegram, funciona em qualquer máquina.",
+	"Each chat is a conversation of its own; /novo starts over. Actions that need a yes come with Approve and Decline buttons.":
+		"Cada chat é uma conversa própria; /novo começa de novo. Ações que pedem um sim chegam com os botões Aprovar e Recusar.",
+	"connected": "conectado", "error": "erro", "no messages yet": "nenhuma mensagem ainda",
+	"Paste the bot token first": "Cole o token do bot primeiro",
+	"That does not look like a bot token (123456:ABC…): copy it from @BotFather": "Isso não parece um token de bot (123456:ABC…): copie do @BotFather",
+	"Telegram does not know this token: copy it again from @BotFather": "O Telegram não conhece este token: copie de novo do @BotFather",
+	"Telegram is turned off (forja.telegram.enabled=false)": "O Telegram está desligado (forja.telegram.enabled=false)",
 };
 
 /** Template texts: translated only where a template is shown, never in an agent's own description. */
@@ -989,6 +1005,7 @@ const PT_PATTERNS = [
 	[/^for (.+)$/, "de $1"], [/^Delete (.+) (todas as bases de conhecimento|de .+)\? This cannot be undone\.$/, (m, w, s) => `Apagar ${t(w.charAt(0).toUpperCase() + w.slice(1)).toLowerCase()} ${s}? Não dá para desfazer.`],
 	[/^Removed (\d+) rows\.$/, "$1 linhas removidas."], [/^Removed (\d+)$/, "$1 removidos"],
 	// --- telegram e telemetria ---
+	[/^last message (.+) from (.+)$/, "última mensagem $1 de $2"],
 ];
 
 /** Fixed texts only: used for everything on screen, so user and model text is never touched. */

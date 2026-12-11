@@ -252,6 +252,10 @@ public class OpsApi {
 		out.put("text", t.text() == null ? "" : t.text());
 		out.put("enabled", t.enabled());
 		out.put("webhook", t.webhook());
+		if (t.bot()) {
+			// which secret holds the bot token, never the token
+			out.put("telegram", new Triggers.Telegram(null, t.telegram().secret(), t.telegram().allow(), t.telegram().webhook()));
+		}
 		out.put("token", this.demo ? "" : t.token());
 		this.triggers.next(t).ifPresent(n -> out.put("next", n.toInstant().toEpochMilli()));
 		this.triggers.lastFired(t.name()).ifPresent(f -> out.put("last", f));

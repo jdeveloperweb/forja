@@ -28,6 +28,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 import tools.jackson.dataformat.yaml.YAMLWriteFeature;
 
 import dev.forja.run.AgentRunner;
+import dev.forja.secret.Secrets;
 
 /**
  * What starts a run without anyone typing: a schedule (cron) or a webhook another system calls.
@@ -42,6 +43,17 @@ import dev.forja.run.AgentRunner;
  *
  * A trigger without {@code schedule} is a webhook: {@code POST /forja/hooks/<name>} with its
  * token runs it, and the request body fills {@code {{body}}} in the text.
+ *
+ * <p>A trigger with {@code telegram} is a Telegram bot ({@link TelegramBots}): each message runs
+ * the agent, in a conversation per chat. Its token lives in the secrets, never in the file:
+ *
+ * <pre>
+ * name: support-bot
+ * agent: assistant
+ * telegram:
+ *   secret: telegram.support-bot   # the secret that holds the bot token
+ *   allow: [123456789, "@maria"]   # chats or users that may talk to it; "*" = anyone
+ * </pre>
  */
 public class Triggers implements AutoCloseable {
 
@@ -62,18 +74,52 @@ public class Triggers implements AutoCloseable {
 	 */
 	@JsonInclude(JsonInclude.Include.NON_EMPTY)
 	public record Trigger(String name, String description, String agent, String flow, String schedule, String text,
-			Boolean enabled, String token) {
+			Boolean enabled, String token, Telegram telegram) {
 
 		public Trigger {
 			enabled = enabled == null || enabled;
 		}
 
+		public Trigger(String name, String description, String agent, String flow, String schedule, String text,
+				Boolean enabled, String token) {
+			this(name, description, agent, flow, schedule, text, enabled, token, null);
+		}
+
 		public boolean webhook() {
-			return this.schedule == null || this.schedule.isBlank();
+			return (this.schedule == null || this.schedule.isBlank()) && this.telegram == null;
+		}
+
+		/** A Telegram bot: each message that reaches it runs the agent. */
+		public boolean bot() {
+			return this.telegram != null;
 		}
 
 		public String target() {
 			return this.flow != null && !this.flow.isBlank() ? "flow:" + this.flow : this.agent;
+		}
+
+	}
+
+	/**
+	 * A Telegram bot.
+	 *
+	 * @param token the bot token, only on its way in: saving moves it into the secrets and the
+	 * file keeps just {@code secret}
+	 * @param secret the name of the secret (or environment variable) with the token
+	 * @param allow who may talk to it: chat or user ids, {@code @username}s, or {@code "*"} for anyone.
+	 * Empty: nobody yet (the bot answers with the id to add)
+	 * @param webhook receive messages through {@code forja.public-url} instead of polling
+	 */
+	@JsonInclude(JsonInclude.Include.NON_EMPTY)
+	public record Telegram(String token, String secret, List<String> allow, Boolean webhook) {
+
+		public Telegram {
+			allow = allow == null ? List.of() : allow.stream().map(String::valueOf).map(String::strip)
+				.filter(a -> !a.isEmpty()).distinct().toList();
+		}
+
+		public boolean viaWebhook() {
+			return Boolean.TRUE.equals(this.webhook);
 		}
 
 	}
@@ -97,6 +143,10 @@ public class Triggers implements AutoCloseable {
 	private final Map<String, ZonedDateTime> nextFire = new ConcurrentHashMap<>();
 
 	private final Map<String, Fired> lastFired = new ConcurrentHashMap<>();
+
+	private Secrets secrets;
+
+	private final List<Runnable> changeListeners = new java.util.concurrent.CopyOnWriteArrayList<>();
 
 	public Triggers(Path dir, AgentRunner runner) {
 		this.dir = dir;
@@ -128,6 +178,21 @@ public class Triggers implements AutoCloseable {
 		return out;
 	}
 
+	/** Where Telegram bot tokens go. */
+	public void setSecrets(Secrets secrets) {
+		this.secrets = secrets;
+	}
+
+	/** Called after a trigger is saved or deleted (the Telegram bots start and stop). */
+	public void onChange(Runnable listener) {
+		this.changeListeners.add(listener);
+	}
+
+	/** The secret that keeps a Telegram trigger's bot token, unless it names another. */
+	public static String telegramSecret(String trigger) {
+		return "telegram." + trigger;
+	}
+
 	public Optional<Trigger> find(String name) {
 		return list().stream().filter(t -> t.name().equals(name)).findFirst();
 	}
@@ -139,7 +204,7 @@ public class Triggers implements AutoCloseable {
 		if ((t.agent() == null || t.agent().isBlank()) && (t.flow() == null || t.flow().isBlank())) {
 			throw new IllegalArgumentException("A trigger needs an agent or a flow to run");
 		}
-		if (!t.webhook()) {
+		if (!t.webhook() && !t.bot()) {
 			try {
 				CronExpression.parse(t.schedule().strip());
 			}
@@ -148,9 +213,10 @@ public class Triggers implements AutoCloseable {
 						+ ex.getMessage());
 			}
 		}
+		Telegram telegram = t.telegram() == null ? null : saveTelegram(t);
 		String token = t.token() == null || t.token().isBlank() ? newToken() : t.token();
 		Trigger saved = new Trigger(t.name(), t.description(), blankToNull(t.agent()), blankToNull(t.flow()),
-				blankToNull(t.schedule()), t.text(), t.enabled(), token);
+				telegram != null ? null : blankToNull(t.schedule()), t.text(), t.enabled(), token, telegram);
 		try {
 			Files.writeString(this.dir.resolve(saved.name() + ".yaml"), YAML.writeValueAsString(saved), StandardCharsets.UTF_8);
 		}
@@ -158,7 +224,39 @@ public class Triggers implements AutoCloseable {
 			throw new UncheckedIOException(ex);
 		}
 		this.nextFire.remove(saved.name());
+		changed();
 		return saved;
+	}
+
+	/** Puts a new bot token in the secrets; the file only names the secret. */
+	private Telegram saveTelegram(Trigger t) {
+		Telegram tg = t.telegram();
+		String secret = blankToNull(tg.secret()) == null ? telegramSecret(t.name()) : tg.secret().strip();
+		String token = blankToNull(tg.token());
+		if (token != null) {
+			if (!TelegramClient.looksLikeToken(token)) {
+				throw new IllegalArgumentException("That does not look like a bot token (123456:ABC…): copy it from @BotFather");
+			}
+			if (this.secrets == null) {
+				throw new IllegalStateException("No secrets store to keep the bot token in");
+			}
+			this.secrets.put(secret, token);
+		}
+		else if (this.secrets != null && this.secrets.get(secret) == null) {
+			throw new IllegalArgumentException("Paste the bot token (from @BotFather): it is kept in the secrets as " + secret);
+		}
+		return new Telegram(null, secret, tg.allow(), tg.viaWebhook() ? Boolean.TRUE : null);
+	}
+
+	private void changed() {
+		for (Runnable r : this.changeListeners) {
+			try {
+				r.run();
+			}
+			catch (RuntimeException ex) {
+				// a listener never stops a save
+			}
+		}
 	}
 
 	public void delete(String name) {
@@ -172,6 +270,7 @@ public class Triggers implements AutoCloseable {
 			throw new UncheckedIOException(ex);
 		}
 		this.nextFire.remove(name);
+		changed();
 	}
 
 	public Trigger parse(String text) {
@@ -184,7 +283,7 @@ public class Triggers implements AutoCloseable {
 
 	/** When a scheduled trigger fires next; empty for a webhook or a disabled one. */
 	public Optional<ZonedDateTime> next(Trigger t) {
-		if (t.webhook() || !t.enabled()) {
+		if (t.webhook() || t.bot() || !t.enabled()) {
 			return Optional.empty();
 		}
 		try {
@@ -239,7 +338,7 @@ public class Triggers implements AutoCloseable {
 		try {
 			ZonedDateTime now = ZonedDateTime.now();
 			for (Trigger t : list()) {
-				if (t.webhook() || !t.enabled()) {
+				if (t.webhook() || t.bot() || !t.enabled()) {
 					this.nextFire.remove(t.name());
 					continue;
 				}

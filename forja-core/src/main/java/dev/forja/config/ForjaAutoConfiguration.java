@@ -109,8 +109,10 @@ public class ForjaAutoConfiguration {
 	}
 
 	@Bean(destroyMethod = "close")
-	Triggers forjaTriggers(ForjaProperties props, AgentRunner runner) {
-		return new Triggers(Path.of(props.triggersDir()), runner);
+	Triggers forjaTriggers(ForjaProperties props, AgentRunner runner, Secrets secrets) {
+		Triggers triggers = new Triggers(Path.of(props.triggersDir()), runner);
+		triggers.setSecrets(secrets); // Telegram bot tokens
+		return triggers;
 	}
 
 	@Bean
